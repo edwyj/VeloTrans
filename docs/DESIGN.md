@@ -10,7 +10,7 @@
 | **空闲显存占用** | **0 MB** | `llama-server.exe` 独立子进程按需拉起，空闲或显存紧张时彻底退出进程归还全部显存 |
 | **窗口呼出延迟** | **< 30 ms** | 浮窗常驻隐藏预热，呼出仅更新坐标与显示 |
 | **划词取词耗时** | **< 60 ms** | 修饰键释放等待 + `SendInput` + 剪贴板序列号轮询 + 原剪贴板无损还原 |
-| **翻译首字延迟** | GPU 热态 **< 150 ms** / CPU 热态 **< 300 ms** | Vulkan/CPU 后端 + `/completion` SSE 流式输出 |
+| **翻译首字延迟** | GPU 热态 **< 150 ms** / CPU 热态 **< 300 ms** | Vulkan/CPU 后端 + `/v1/chat/completions` SSE 流式输出 |
 | **离线完整性** | **0 网络请求** | 翻译（Hy-MT）、OCR（RapidOCR）、TTS（sherpa-onnx）全部本地执行 |
 
 ---
@@ -86,15 +86,15 @@
   - `-m <modelPath> -c 4096 -np 1 --no-webui --host 127.0.0.1 --port <random_free_port>`
   - GPU 模式追加：`--n-gpu-layers 99`
   - CPU 模式追加：`-dev none -t <threads> -tb <threads>`
-- **原生 `/completion` 请求采样参数（官方/实测参数）**：
+- **`/v1/chat/completions` 请求采样参数（官方/实测参数）**：
   - `stream`: `true`
   - `temperature`: `0.7`
   - `top_p`: `0.6`
   - `top_k`: `20`
   - `min_p`: `0.0`
   - `repeat_penalty`: `1.05`
-  - `n_predict`: 按原文字符数动态估算上限 `Math.Clamp(sourceText.Length * 3, 256, 2048)`，防止小模型偶发复读死循环。
-  - **无 System Prompt**，直接通过 `/completion` 发送原生文本补全，避免聊天模板引入额外解释。
+  - `max_tokens`: 按原文字符数动态估算上限 `Math.Clamp(sourceText.Length * 3, 256, 2048)`，防止小模型偶发复读死循环。
+  - **无 System Prompt**，仅发送单条 `role: "user"` 消息走 `/v1/chat/completions` 流式接口，由 `llama-server` 自动套用 `Hy-MT3-1.8B-Q4_K_M.gguf` 内嵌的 Hunyuan 聊天模板（`<｜hy_begin▁of▁sentence｜><｜hy_User｜>...<｜hy_Assistant｜>`）。
 - **Prompt 模板**：
   - 涉及中文（中↔英、中↔日）：
     ```text

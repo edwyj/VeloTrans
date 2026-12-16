@@ -2,7 +2,7 @@ using VeloTrans.Core.Detection;
 
 namespace VeloTrans.Core.Prompts;
 
-/// <summary>Hy-MT3 翻译 Prompt 拼装（无 System Prompt，直接走 /completion 原生补全）。</summary>
+/// <summary>Hy-MT3 翻译 Prompt 拼装（无 System Prompt，作为单条 user 消息走 /v1/chat/completions，由内嵌 chat_template 包装）。</summary>
 public static class PromptBuilder
 {
     private const string ChineseTemplate = "将以下文本翻译为{0}，注意只需要输出翻译后的结果，不要额外解释：\n{1}";
