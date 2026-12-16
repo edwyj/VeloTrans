@@ -1,0 +1,38 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- 浅色色板：由 ThemeManager 合并到 Application.Resources，所有引用处一律 DynamicResource。 -->
+
+    <!-- 卡片背景与外边框 -->
+    <SolidColorBrush x:Key="CardBrush" Color="#FFF7F8FA" />
+    <SolidColorBrush x:Key="CardBorderBrush" Color="#FFD5DAE1" />
+
+    <!-- 次级表面：输入区、按钮芯片、下拉面板 -->
+    <SolidColorBrush x:Key="FieldBrush" Color="#FFFFFFFF" />
+    <SolidColorBrush x:Key="FieldReadOnlyBrush" Color="#FFF1F3F6" />
+    <SolidColorBrush x:Key="ChipBrush" Color="#FFEDEFF3" />
+    <SolidColorBrush x:Key="ChipHoverBrush" Color="#FFE0E4EB" />
+    <SolidColorBrush x:Key="PopupBrush" Color="#FFFDFDFE" />
+    <SolidColorBrush x:Key="HighlightBrush" Color="#FFE6EAF0" />
+
+    <!-- 边框与分割线 -->
+    <SolidColorBrush x:Key="PopupBorderBrush" Color="#FFD5DAE1" />
+    <SolidColorBrush x:Key="FieldBorderBrush" Color="#FFD5DAE1" />
+    <SolidColorBrush x:Key="FieldFocusBorderBrush" Color="#FF7FAEE8" />
+    <SolidColorBrush x:Key="DividerBrush" Color="#FFE1E4EA" />
+
+    <!-- 文字 -->
+    <SolidColorBrush x:Key="TextBrush" Color="#FF1D2129" />
+    <SolidColorBrush x:Key="MutedBrush" Color="#FF626A76" />
+    <SolidColorBrush x:Key="DisabledTextBrush" Color="#FFA0A7B1" />
+
+    <!-- 强调与状态色（在浅底上加深以保证对比度） -->
+    <SolidColorBrush x:Key="AccentBrush" Color="#FF2563B8" />
+    <SolidColorBrush x:Key="GpuBrush" Color="#FF18864A" />
+    <SolidColorBrush x:Key="CpuBrush" Color="#FF2A63C7" />
+    <SolidColorBrush x:Key="WarnBrush" Color="#FFA8620A" />
+    <SolidColorBrush x:Key="ErrorBrush" Color="#FFCC3B33" />
+
+    <!-- 文本选区 -->
+    <SolidColorBrush x:Key="SelectionBrush" Color="#FFB5D3F2" />
+</ResourceDictionary>

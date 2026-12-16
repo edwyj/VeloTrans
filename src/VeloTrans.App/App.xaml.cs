@@ -17,6 +17,8 @@ public partial class App : Wpf.Application
     private const string InstanceMutexName = @"Local\VeloTrans.App.Instance";
     private const string ShowSignalName = @"Local\VeloTrans.App.ShowSignal";
     private const string InputPopupHotkeyId = "InputPopup";
+    private const string SelectionTranslateHotkeyId = "SelectionTranslate";
+    private const string NoSelectionHint = "未获取到选中文本，可直接输入";
 
     /// <summary>退出时等待引擎结束子进程的最长时间；超时后由 JobObject KILL_ON_JOB_CLOSE 兜底。</summary>
     private static readonly TimeSpan EngineShutdownTimeout = TimeSpan.FromSeconds(5);
@@ -30,7 +32,9 @@ public partial class App : Wpf.Application
     private GlobalHotkeyManager? _hotkeys;
     private TrayController? _tray;
     private TranslateWindow? _window;
+    private ThemeManager? _theme;
     private bool _exiting;
+    private int _selectionBusy;
 
     protected override void OnStartup(Wpf.StartupEventArgs e)
     {
@@ -63,6 +67,9 @@ public partial class App : Wpf.Application
     protected override void OnExit(Wpf.ExitEventArgs e)
     {
         base.OnExit(e);
+
+        DisposeQuietly(_theme, "ThemeManager");
+        _theme = null;
 
         _showSignalRegistration?.Unregister(null);
         _showSignalRegistration = null;
@@ -142,8 +149,14 @@ public partial class App : Wpf.Application
         string? configWarning;
         (_config, _configService, configWarning) = LoadConfiguration();
 
+        // 主题先于任何窗口应用：窗口与托盘菜单都以 DynamicResource 引用色板。
+        _theme = new ThemeManager(_config.Ui.Theme);
+        _theme.Apply();
+        _theme.StartSystemTracking();
+
         _engine = new LlamaServerManager(_config);
         _window = new TranslateWindow(_engine, pinned: _config.Ui.AlwaysOnTop);
+        _window.AttachTheme(_theme);
 
         _tray = new TrayController(_window, _config.Llm.DeviceMode);
         _tray.OpenWindowRequested += ShowWindow;
@@ -160,7 +173,7 @@ public partial class App : Wpf.Application
             Timeout.Infinite,
             executeOnlyOnce: false);
 
-        RegisterInputPopupHotkey();
+        RegisterGlobalHotkeys();
 
         if (configWarning is not null)
         {
@@ -186,11 +199,15 @@ public partial class App : Wpf.Application
         }
     }
 
-    private void RegisterInputPopupHotkey()
+    /// <summary>注册输入弹窗与划词翻译两个热键。热键冲突不是致命问题：仍可从托盘打开窗口。</summary>
+    private void RegisterGlobalHotkeys()
     {
-        string hotkeyText = string.IsNullOrWhiteSpace(_config.Hotkeys.InputPopup)
+        string inputPopupText = string.IsNullOrWhiteSpace(_config.Hotkeys.InputPopup)
             ? "Alt+Space"
             : _config.Hotkeys.InputPopup;
+        string selectionText = string.IsNullOrWhiteSpace(_config.Hotkeys.SelectionTranslate)
+            ? "Alt+D"
+            : _config.Hotkeys.SelectionTranslate;
 
         try
         {
@@ -198,22 +215,27 @@ public partial class App : Wpf.Application
             _hotkeys = hotkeys;
             hotkeys.CallbackError += OnHotkeyCallbackError;
 
-            if (!hotkeys.TryRegister(InputPopupHotkeyId, hotkeyText, ShowWindow, out string? error))
+            if (!hotkeys.TryRegister(InputPopupHotkeyId, inputPopupText, ShowWindow, out string? error))
             {
-                // 热键冲突不是致命问题：仍可从托盘打开窗口。
-                _tray?.ShowBalloon(
-                    "VeloTrans",
-                    $"全局热键 {hotkeyText} 注册失败：{error}。可双击托盘图标或右键菜单打开翻译窗口。");
+                ReportHotkeyFailure(inputPopupText, error);
+            }
+
+            if (!hotkeys.TryRegister(SelectionTranslateHotkeyId, selectionText, CaptureSelection, out error))
+            {
+                ReportHotkeyFailure(selectionText, error);
             }
         }
         catch (Exception ex)
         {
             Trace.WriteLine($"[VeloTrans] 全局热键初始化失败：{ex.Message}");
-            _tray?.ShowBalloon(
-                "VeloTrans",
-                $"全局热键 {hotkeyText} 注册失败：{ex.Message}。可双击托盘图标或右键菜单打开翻译窗口。");
+            ReportHotkeyFailure(inputPopupText, ex.Message);
         }
     }
+
+    private void ReportHotkeyFailure(string hotkeyText, string? error)
+        => _tray?.ShowBalloon(
+            "VeloTrans",
+            $"全局热键 {hotkeyText} 注册失败：{error}。可双击托盘图标或右键菜单打开翻译窗口。");
 
     private static void ActivateExistingInstance()
     {
@@ -239,6 +261,53 @@ public partial class App : Wpf.Application
         if (!_exiting)
         {
             _window?.ShowForInput();
+        }
+    }
+
+    /// <summary>
+    /// 划词翻译热键（UI 线程）：取词全程异步，不卡消息泵。取到文本则在光标旁弹出并立即翻译；
+    /// 没取到（空选区、目标不响应 Ctrl+C、取词出错）则退回输入弹窗并温和提示。
+    /// </summary>
+    private void CaptureSelection()
+    {
+        if (_exiting || Interlocked.Exchange(ref _selectionBusy, 1) != 0)
+        {
+            return;
+        }
+
+        RunSafely(CaptureSelectionAsync(), "划词取词");
+    }
+
+    private async Task CaptureSelectionAsync()
+    {
+        try
+        {
+            SelectionCaptureResult result = await SelectionCapturer.CaptureSelectionAsync().ConfigureAwait(true);
+            if (_exiting || _window is null)
+            {
+                return;
+            }
+
+            if (result.HasText)
+            {
+                _window.ShowForSelection(result.Text!, result.Position.Cursor.X, result.Position.Cursor.Y, result.Position.WorkArea);
+            }
+            else
+            {
+                _window.ShowForInput(NoSelectionHint);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Trace.WriteLine($"[VeloTrans] 划词取词失败：{ex}");
+            if (!_exiting && _window is not null)
+            {
+                _window.ShowForInput(NoSelectionHint);
+            }
+        }
+        finally
+        {
+            Volatile.Write(ref _selectionBusy, 0);
         }
     }
 

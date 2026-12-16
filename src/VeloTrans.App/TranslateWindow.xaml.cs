@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Windows.Threading;
 using VeloTrans.App.Translation;
+using VeloTrans.Win32;
 using VeloTrans.Core;
 using VeloTrans.Core.Engines;
 using Wpf = System.Windows;
@@ -46,11 +47,12 @@ public partial class TranslateWindow : Wpf.Window
     private static readonly TimeSpan FocusPollInterval = TimeSpan.FromMilliseconds(16);
     private const int FocusPollMaxTicks = 25; // 约 400ms：等待 Alt 等修饰键抬起再聚焦输入框
 
-    private static readonly WpfMedia.SolidColorBrush MutedBrush = Frozen(0xFF, 0x9A, 0xA0, 0xA8);
-    private static readonly WpfMedia.SolidColorBrush GpuBrush = Frozen(0xFF, 0x7E, 0xE2, 0xA8);
-    private static readonly WpfMedia.SolidColorBrush CpuBrush = Frozen(0xFF, 0x8A, 0xB4, 0xF8);
-    private static readonly WpfMedia.SolidColorBrush WarnBrush = Frozen(0xFF, 0xF5, 0xC2, 0x6B);
-    private static readonly WpfMedia.SolidColorBrush ErrorBrush = Frozen(0xFF, 0xFF, 0x7B, 0x72);
+    // 代码里直接设置的画刷一律按资源键取（应用级主题色板），不缓存实例，主题切换后自然更新。
+    private const string MutedBrush = "MutedBrush";
+    private const string GpuBrush = "GpuBrush";
+    private const string CpuBrush = "CpuBrush";
+    private const string WarnBrush = "WarnBrush";
+    private const string ErrorBrush = "ErrorBrush";
 
     private readonly ILlmEngine _engine;
     private readonly TranslateSession _session;
@@ -69,6 +71,8 @@ public partial class TranslateWindow : Wpf.Window
     private bool _hasSavedPosition;
     private double _savedLeft;
     private double _savedTop;
+    private ThemeManager? _theme;
+    private string? _hintBrushKey;
 
     public TranslateWindow(ILlmEngine engine, bool pinned = false)
     {
@@ -105,6 +109,38 @@ public partial class TranslateWindow : Wpf.Window
     /// <summary>是否置顶。置顶时不因失焦隐藏。</summary>
     public bool IsPinned => PinButton.IsChecked == true;
 
+    /// <summary>跟随主题管理器：主题切换后重新着色代码里直接设置的前景色。可重复调用。</summary>
+    public void AttachTheme(ThemeManager theme)
+    {
+        if (ReferenceEquals(_theme, theme))
+        {
+            return;
+        }
+
+        if (_theme is not null)
+        {
+            _theme.ThemeChanged -= OnThemeChanged;
+        }
+
+        _theme = theme;
+        theme.ThemeChanged += OnThemeChanged;
+    }
+
+    private void OnThemeChanged()
+    {
+        if (_detached)
+        {
+            return;
+        }
+
+        if (_hintBrushKey is not null && HintText.Text.Length > 0)
+        {
+            HintText.Foreground = BrushOf(_hintBrushKey);
+        }
+
+        ApplyEngineStatus(_engineStatus);
+    }
+
     /// <summary>预热：透明、不激活地显示一次再隐藏，让窗口句柄、视觉树与渲染在首次呼出前就绪。</summary>
     public void Prewarm()
     {
@@ -132,8 +168,65 @@ public partial class TranslateWindow : Wpf.Window
         }
     }
 
-    /// <summary>呼出：显示窗口、激活，并把焦点交给原文输入框（全选，直接打字即可覆盖）。</summary>
-    public void ShowForInput()
+    /// <summary>呼出：显示窗口、激活，并把焦点交给原文输入框（全选，直接打字即可覆盖）。窗口居中或回到手动拖动过的位置。</summary>
+    public void ShowForInput() => ShowCore(hint: null, isError: false, brushKey: null);
+
+    /// <summary>同 <see cref="ShowForInput"/>，并在提示条温和显示一条说明（如未取到选中文本）。</summary>
+    public void ShowForInput(string hint)
+    {
+        ArgumentNullException.ThrowIfNull(hint);
+        ShowCore(hint, isError: false, brushKey: MutedBrush);
+    }
+
+    /// <summary>
+    /// 划词翻译：填入取到的选中文本，把浮窗放到光标旁（不越出 <paramref name="workArea"/>，放不下时翻到另一侧或钳制到边界），
+    /// 立即开始翻译（跳过防抖）。不影响「居中或记住手动拖动位置」的输入弹窗定位。
+    /// </summary>
+    public void ShowForSelection(string text, double anchorX, double anchorY, WorkAreaDip workArea)
+    {
+        if (_detached || string.IsNullOrWhiteSpace(text))
+        {
+            return;
+        }
+
+        double width = ActualWidth > 0 ? ActualWidth : Width;
+        double height = MeasurePopupHeight(width);
+        (double left, double top) = MonitorBoundsHelper.ClampPopupPosition(
+            anchorX, anchorY, width, height,
+            workArea.Left, workArea.Top, workArea.Width, workArea.Height);
+
+        // 上一条还在流式输出时：先停掉，再填入新原文。
+        _session.Cancel();
+        OutputTextBox.Clear();
+        SourceTextBox.Text = text; // TextChanged → 会话启动防抖
+        WindowStartupLocation = Wpf.WindowStartupLocation.Manual;
+        Left = left;
+        Top = top;
+
+        ShowCore(hint: null, isError: false, brushKey: null);
+        _session.RetranslateNow();
+    }
+
+    /// <summary>浮窗显示后的高度：按固定宽度测量内容（SizeToContent=Height，此时窗口可能尚未显示）。</summary>
+    private double MeasurePopupHeight(double width)
+    {
+        try
+        {
+            if (Content is Wpf.FrameworkElement root)
+            {
+                root.Measure(new Wpf.Size(width, double.PositiveInfinity));
+                return root.DesiredSize.Height;
+            }
+        }
+        catch (Exception ex)
+        {
+            Trace.WriteLine($"[VeloTrans] 浮窗高度测量失败（忽略）：{ex.Message}");
+        }
+
+        return ActualHeight > 0 ? ActualHeight : 320;
+    }
+
+    private void ShowCore(string? hint, bool isError, string? brushKey)
     {
         if (_detached)
         {
@@ -152,6 +245,11 @@ public partial class TranslateWindow : Wpf.Window
                 Trace.WriteLine($"[VeloTrans] 浮窗显示失败：{ex.Message}");
                 return;
             }
+        }
+
+        if (hint is not null)
+        {
+            ShowHint(hint, isError, brushKey);
         }
 
         if (WindowState != Wpf.WindowState.Normal)
@@ -351,10 +449,11 @@ public partial class TranslateWindow : Wpf.Window
 
     private void PlaceholderButton_Click(object sender, Wpf.RoutedEventArgs e) => ShowHint("敬请期待", isError: false);
 
-    private void ShowHint(string text, bool isError)
+    private void ShowHint(string text, bool isError, string? brushKey = null)
     {
         HintText.Text = text;
-        HintText.Foreground = isError ? ErrorBrush : GpuBrush;
+        _hintBrushKey = isError ? ErrorBrush : brushKey ?? GpuBrush;
+        HintText.Foreground = BrushOf(_hintBrushKey);
         _hintTimer.Stop();
         _hintTimer.Start();
     }
@@ -421,7 +520,9 @@ public partial class TranslateWindow : Wpf.Window
     {
         if (!_hasSavedPosition)
         {
-            return; // 从未拖动过：保持屏幕居中
+            // 从未拖动过：保持屏幕居中（划词翻译把它放到光标旁之后也要回到中间）。
+            WindowStartupLocation = Wpf.WindowStartupLocation.CenterScreen;
+            return;
         }
 
         double width = ActualWidth > 0 ? ActualWidth : Width;
@@ -451,7 +552,7 @@ public partial class TranslateWindow : Wpf.Window
         }
 
         _engineStatus = snapshot;
-        (string Text, WpfMedia.Brush Brush) pill = snapshot.State switch
+        (string Text, string Brush) pill = snapshot.State switch
         {
             EngineState.Starting => ("启动中", WarnBrush),
             EngineState.WarmGpu => ("GPU", GpuBrush),
@@ -459,7 +560,7 @@ public partial class TranslateWindow : Wpf.Window
             _ => ("待机", MutedBrush),
         };
         StatusText.Text = pill.Text;
-        StatusText.Foreground = pill.Brush;
+        StatusText.Foreground = BrushOf(pill.Brush);
         StatusPill.ToolTip = string.IsNullOrEmpty(snapshot.LastError)
             ? "翻译引擎状态"
             : $"翻译引擎状态{Environment.NewLine}{snapshot.LastError}";
@@ -552,7 +653,7 @@ public partial class TranslateWindow : Wpf.Window
 
         TranslateSessionState state = _sessionState;
         string text;
-        WpfMedia.Brush brush = MutedBrush;
+        string brush = MutedBrush;
         switch (state.Phase)
         {
             case TranslatePhase.Idle:
@@ -584,14 +685,18 @@ public partial class TranslateWindow : Wpf.Window
         }
 
         TranslateStatusText.Text = text;
-        TranslateStatusText.Foreground = brush;
+        TranslateStatusText.Foreground = BrushOf(brush);
         TranslateStatusText.ToolTip = text;
     }
 
-    private static WpfMedia.SolidColorBrush Frozen(byte a, byte r, byte g, byte b)
+    /// <summary>按资源键取主题画刷（应用级色板）。色板尚未合并时退回系统控件色，保证窗口仍可显示。</summary>
+    private WpfMedia.Brush BrushOf(string key)
     {
-        var brush = new WpfMedia.SolidColorBrush(WpfMedia.Color.FromArgb(a, r, g, b));
-        brush.Freeze();
-        return brush;
+        if (TryFindResource(key) is WpfMedia.Brush brush)
+        {
+            return brush;
+        }
+
+        return (WpfMedia.Brush)Wpf.SystemColors.ControlTextBrush.GetAsFrozen();
     }
 }

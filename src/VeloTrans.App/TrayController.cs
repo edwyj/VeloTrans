@@ -9,7 +9,7 @@ using WinForms = System.Windows.Forms;
 namespace VeloTrans.App;
 
 /// <summary>
-/// 托盘常驻：程序内绘制的轻量图标、右键菜单（WPF ContextMenu，与浮窗同一套深色样式）、
+/// 托盘常驻：程序内绘制的轻量图标、右键菜单（WPF ContextMenu，与浮窗共用应用级主题色板，深浅色自动跟随）、
 /// 双击呼出浮窗、温和的气球提示。托盘菜单项的回调均在 UI 线程触发。
 /// </summary>
 internal sealed class TrayController : IDisposable

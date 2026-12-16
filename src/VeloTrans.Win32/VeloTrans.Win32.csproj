@@ -7,6 +7,8 @@
     <RootNamespace>VeloTrans.Win32</RootNamespace>
     <AssemblyName>VeloTrans.Win32</AssemblyName>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- SelectionCapturer 用 WPF Clipboard 做剪贴板无损备份与还原（STA）。 -->
+    <UseWPF>true</UseWPF>
   </PropertyGroup>
 
 </Project>
