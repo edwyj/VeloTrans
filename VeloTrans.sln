@@ -1,0 +1,61 @@
+
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "VeloTrans.Core", "src\VeloTrans.Core\VeloTrans.Core.csproj", "{6A1B2C3D-0001-4A5B-9C0D-000000000001}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "VeloTrans.Win32", "src\VeloTrans.Win32\VeloTrans.Win32.csproj", "{6A1B2C3D-0002-4A5B-9C0D-000000000002}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "VeloTrans.Engine.Llm", "src\VeloTrans.Engine.Llm\VeloTrans.Engine.Llm.csproj", "{6A1B2C3D-0003-4A5B-9C0D-000000000003}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "VeloTrans.Engine.Tts", "src\VeloTrans.Engine.Tts\VeloTrans.Engine.Tts.csproj", "{6A1B2C3D-0004-4A5B-9C0D-000000000004}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "VeloTrans.Engine.Ocr", "src\VeloTrans.Engine.Ocr\VeloTrans.Engine.Ocr.csproj", "{6A1B2C3D-0005-4A5B-9C0D-000000000005}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "VeloTrans.App", "src\VeloTrans.App\VeloTrans.App.csproj", "{6A1B2C3D-0006-4A5B-9C0D-000000000006}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "VeloTrans.Tests", "tests\VeloTrans.Tests\VeloTrans.Tests.csproj", "{6A1B2C3D-0007-4A5B-9C0D-000000000007}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{6A1B2C3D-0001-4A5B-9C0D-000000000001}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{6A1B2C3D-0001-4A5B-9C0D-000000000001}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{6A1B2C3D-0001-4A5B-9C0D-000000000001}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{6A1B2C3D-0001-4A5B-9C0D-000000000001}.Release|Any CPU.Build.0 = Release|Any CPU
+		{6A1B2C3D-0002-4A5B-9C0D-000000000002}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{6A1B2C3D-0002-4A5B-9C0D-000000000002}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{6A1B2C3D-0002-4A5B-9C0D-000000000002}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{6A1B2C3D-0002-4A5B-9C0D-000000000002}.Release|Any CPU.Build.0 = Release|Any CPU
+		{6A1B2C3D-0003-4A5B-9C0D-000000000003}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{6A1B2C3D-0003-4A5B-9C0D-000000000003}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{6A1B2C3D-0003-4A5B-9C0D-000000000003}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{6A1B2C3D-0003-4A5B-9C0D-000000000003}.Release|Any CPU.Build.0 = Release|Any CPU
+		{6A1B2C3D-0004-4A5B-9C0D-000000000004}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{6A1B2C3D-0004-4A5B-9C0D-000000000004}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{6A1B2C3D-0004-4A5B-9C0D-000000000004}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{6A1B2C3D-0004-4A5B-9C0D-000000000004}.Release|Any CPU.Build.0 = Release|Any CPU
+		{6A1B2C3D-0005-4A5B-9C0D-000000000005}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{6A1B2C3D-0005-4A5B-9C0D-000000000005}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{6A1B2C3D-0005-4A5B-9C0D-000000000005}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{6A1B2C3D-0005-4A5B-9C0D-000000000005}.Release|Any CPU.Build.0 = Release|Any CPU
+		{6A1B2C3D-0006-4A5B-9C0D-000000000006}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{6A1B2C3D-0006-4A5B-9C0D-000000000006}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{6A1B2C3D-0006-4A5B-9C0D-000000000006}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{6A1B2C3D-0006-4A5B-9C0D-000000000006}.Release|Any CPU.Build.0 = Release|Any CPU
+		{6A1B2C3D-0007-4A5B-9C0D-000000000007}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{6A1B2C3D-0007-4A5B-9C0D-000000000007}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{6A1B2C3D-0007-4A5B-9C0D-000000000007}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{6A1B2C3D-0007-4A5B-9C0D-000000000007}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ExtensibilityGlobals) = postSolution
+		SolutionGuid = {6A1B2C3D-0000-4A5B-9C0D-000000000000}
+	EndGlobalSection
+EndGlobal

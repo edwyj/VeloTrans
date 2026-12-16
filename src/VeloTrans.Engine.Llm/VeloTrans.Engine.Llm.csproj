@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>VeloTrans.Engine.Llm</RootNamespace>
+    <AssemblyName>VeloTrans.Engine.Llm</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\VeloTrans.Core\VeloTrans.Core.csproj" />
+    <ProjectReference Include="..\VeloTrans.Win32\VeloTrans.Win32.csproj" />
+  </ItemGroup>
+
+</Project>
