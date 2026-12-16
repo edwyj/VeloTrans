@@ -9,6 +9,20 @@
     <UseWindowsForms>true</UseWindowsForms>
     <RootNamespace>VeloTrans.App</RootNamespace>
     <AssemblyName>VeloTrans.App</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!--
+      WFO0003 是 WinForms 分析器，建议改用 Application.SetHighDpiMode；本项目是 WPF 主程序，
+      WinForms 仅用于 NotifyIcon，DPI 感知必须保留在 app.manifest 中由 WPF 读取。
+    -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
   </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\VeloTrans.Core\VeloTrans.Core.csproj" />
+    <ProjectReference Include="..\VeloTrans.Win32\VeloTrans.Win32.csproj" />
+    <ProjectReference Include="..\VeloTrans.Engine.Llm\VeloTrans.Engine.Llm.csproj" />
+    <ProjectReference Include="..\VeloTrans.Engine.Tts\VeloTrans.Engine.Tts.csproj" />
+    <ProjectReference Include="..\VeloTrans.Engine.Ocr\VeloTrans.Engine.Ocr.csproj" />
+  </ItemGroup>
 
 </Project>
