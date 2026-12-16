@@ -1,0 +1,21 @@
+# .NET build artifacts
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.cache
+TestResults/
+
+# Claude Code task briefs
+.claude-tasks/
+
+# Large binaries and models (managed via runtime/README.md and fetch scripts)
+runtime/llama/*
+!runtime/llama/.gitkeep
+runtime/models/*
+!runtime/models/.gitkeep
+dist/
+
+# User local runtime config
+config.json

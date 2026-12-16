@@ -1,0 +1,41 @@
+{
+  "hotkeys": {
+    "selectionTranslate": "Alt+D",
+    "inputPopup": "Alt+Space",
+    "screenshotOcr": "Alt+S"
+  },
+  "llm": {
+    "modelPath": "runtime/models/llm/Hy-MT3-1.8B-Q4_K_M.gguf",
+    "serverPath": "runtime/llama/llama-server.exe",
+    "deviceMode": "Auto",
+    "minFreeVramMb": 2048,
+    "yieldVramThresholdMb": 1024,
+    "maxGpuUtilPercent": 85,
+    "idleTimeoutSeconds": 300,
+    "contextSize": 4096,
+    "cpuThreads": 0,
+    "temperature": 0.7,
+    "topP": 0.6,
+    "topK": 20,
+    "minP": 0.0,
+    "repeatPenalty": 1.05
+  },
+  "tts": {
+    "engine": "Supertonic3",
+    "modelDir": "runtime/models/tts/supertonic-3-tts-int8",
+    "speakerId": 0,
+    "speed": 1.0,
+    "idleTimeoutSeconds": 300
+  },
+  "ocr": {
+    "engine": "RapidOcr",
+    "modelDir": "runtime/models/ocr",
+    "autoMergeLines": true,
+    "idleTimeoutSeconds": 300
+  },
+  "ui": {
+    "theme": "System",
+    "startWithWindows": false,
+    "alwaysOnTop": false
+  }
+}
