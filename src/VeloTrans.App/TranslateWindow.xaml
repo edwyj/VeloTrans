@@ -291,6 +291,13 @@
                                Foreground="{DynamicResource MutedBrush}" />
                 </Border>
 
+                <!-- 设置齿轮：占据状态角标与置顶按钮之间的弹性列，靠右贴着置顶按钮。 -->
+                <Button x:Name="SettingsButton" Grid.Column="4" Style="{StaticResource IconButton}"
+                        HorizontalAlignment="Right" Margin="0,0,4,0"
+                        Click="SettingsButton_Click" ToolTip="设置">
+                    <TextBlock Text="&#xE713;" />
+                </Button>
+
                 <primitives:ToggleButton x:Name="PinButton" Grid.Column="5"
                                          Style="{StaticResource IconToggleButton}"
                                          Checked="PinButton_Changed" Unchecked="PinButton_Changed"

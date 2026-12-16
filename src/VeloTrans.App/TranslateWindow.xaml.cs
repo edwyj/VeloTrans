@@ -106,8 +106,14 @@ public partial class TranslateWindow : Wpf.Window
         ApplyEngineStatus(_engine.CurrentStatus);
     }
 
+    /// <summary>请求打开设置窗（顶栏齿轮按钮）。</summary>
+    public event Action? SettingsRequested;
+
     /// <summary>是否置顶。置顶时不因失焦隐藏。</summary>
     public bool IsPinned => PinButton.IsChecked == true;
+
+    /// <summary>从外部设置置顶状态（设置窗保存后调用）；触发与手动点击相同的状态处理。</summary>
+    public void SetPinned(bool pinned) => PinButton.IsChecked = pinned;
 
     /// <summary>跟随主题管理器：主题切换后重新着色代码里直接设置的前景色。可重复调用。</summary>
     public void AttachTheme(ThemeManager theme)
@@ -342,6 +348,8 @@ public partial class TranslateWindow : Wpf.Window
     }
 
     private void CloseButton_Click(object sender, Wpf.RoutedEventArgs e) => HideCard();
+
+    private void SettingsButton_Click(object sender, Wpf.RoutedEventArgs e) => SettingsRequested?.Invoke();
 
     private void PinButton_Changed(object sender, Wpf.RoutedEventArgs e)
     {

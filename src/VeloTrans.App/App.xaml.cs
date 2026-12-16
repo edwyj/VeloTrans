@@ -18,6 +18,7 @@ public partial class App : Wpf.Application
     private const string ShowSignalName = @"Local\VeloTrans.App.ShowSignal";
     private const string InputPopupHotkeyId = "InputPopup";
     private const string SelectionTranslateHotkeyId = "SelectionTranslate";
+    private const string ScreenshotOcrHotkeyId = "ScreenshotOcr";
     private const string NoSelectionHint = "未获取到选中文本，可直接输入";
 
     /// <summary>退出时等待引擎结束子进程的最长时间；超时后由 JobObject KILL_ON_JOB_CLOSE 兜底。</summary>
@@ -30,8 +31,10 @@ public partial class App : Wpf.Application
     private AppConfig _config = AppConfig.CreateDefault();
     private ILlmEngine? _engine;
     private GlobalHotkeyManager? _hotkeys;
+    private HotkeyBinder? _hotkeyBinder;
     private TrayController? _tray;
     private TranslateWindow? _window;
+    private SettingsWindow? _settings;
     private ThemeManager? _theme;
     private bool _exiting;
     private int _selectionBusy;
@@ -102,9 +105,20 @@ public partial class App : Wpf.Application
 
         _exiting = true;
 
-        // 1. 注销全局热键（先停掉可能唤起窗口的入口）
+        // 1. 注销全局热键（先停掉可能唤起窗口的入口）；设置窗若还开着也一并关掉
         DisposeQuietly(_hotkeys, "GlobalHotkeyManager");
         _hotkeys = null;
+        _hotkeyBinder = null;
+        try
+        {
+            _settings?.Close();
+        }
+        catch (Exception ex)
+        {
+            Trace.WriteLine($"[VeloTrans] 设置窗关闭异常（忽略）：{ex.Message}");
+        }
+
+        _settings = null;
 
         // 2. 隐藏并释放托盘图标
         DisposeQuietly(_tray, "NotifyIcon");
@@ -157,9 +171,16 @@ public partial class App : Wpf.Application
         _engine = new LlamaServerManager(_config);
         _window = new TranslateWindow(_engine, pinned: _config.Ui.AlwaysOnTop);
         _window.AttachTheme(_theme);
+        _window.SettingsRequested += OpenSettings;
 
-        _tray = new TrayController(_window, _config.Llm.DeviceMode);
+        _tray = new TrayController(
+            _window,
+            _config.Llm.DeviceMode,
+            HotkeyRules.Normalize(_config.Hotkeys.InputPopup),
+            HotkeyRules.Normalize(_config.Hotkeys.SelectionTranslate));
         _tray.OpenWindowRequested += ShowWindow;
+        _tray.SelectionRequested += CaptureSelection;
+        _tray.SettingsRequested += OpenSettings;
         _tray.DeviceModeRequested += OnDeviceModeRequested;
         _tray.ReleaseRequested += OnReleaseRequested;
         _tray.ExitRequested += ExitApplication;
@@ -199,43 +220,65 @@ public partial class App : Wpf.Application
         }
     }
 
-    /// <summary>注册输入弹窗与划词翻译两个热键。热键冲突不是致命问题：仍可从托盘打开窗口。</summary>
+    /// <summary>
+    /// 注册划词翻译 / 输入弹窗 / 截图 OCR 三个热键。热键冲突不是致命问题：仍可从托盘打开窗口。
+    /// 之后由设置窗保存经 <see cref="ApplyHotkeys"/> 重新绑定。
+    /// </summary>
     private void RegisterGlobalHotkeys()
     {
-        string inputPopupText = string.IsNullOrWhiteSpace(_config.Hotkeys.InputPopup)
-            ? "Alt+Space"
-            : _config.Hotkeys.InputPopup;
-        string selectionText = string.IsNullOrWhiteSpace(_config.Hotkeys.SelectionTranslate)
-            ? "Alt+D"
-            : _config.Hotkeys.SelectionTranslate;
-
         try
         {
             var hotkeys = new GlobalHotkeyManager();
             _hotkeys = hotkeys;
             hotkeys.CallbackError += OnHotkeyCallbackError;
+            _hotkeyBinder = new HotkeyBinder(hotkeys);
 
-            if (!hotkeys.TryRegister(InputPopupHotkeyId, inputPopupText, ShowWindow, out string? error))
+            foreach (KeyValuePair<string, string> error in ApplyHotkeys())
             {
-                ReportHotkeyFailure(inputPopupText, error);
-            }
-
-            if (!hotkeys.TryRegister(SelectionTranslateHotkeyId, selectionText, CaptureSelection, out error))
-            {
-                ReportHotkeyFailure(selectionText, error);
+                ReportHotkeyFailure(HotkeyTextOf(error.Key) ?? error.Key, error.Value);
             }
         }
         catch (Exception ex)
         {
             Trace.WriteLine($"[VeloTrans] 全局热键初始化失败：{ex.Message}");
-            ReportHotkeyFailure(inputPopupText, ex.Message);
+            ReportHotkeyFailure(string.Empty, ex.Message);
         }
     }
+
+    /// <summary>按当前配置重新注册全部热键，返回注册失败的条目（id → 原因）；失败条目已回滚到之前的注册状态。</summary>
+    private IReadOnlyDictionary<string, string> ApplyHotkeys()
+    {
+        if (_hotkeyBinder is null)
+        {
+            return new Dictionary<string, string>();
+        }
+
+        return _hotkeyBinder.Configure(
+        [
+            new HotkeyBinding(SelectionTranslateHotkeyId, _config.Hotkeys.SelectionTranslate, CaptureSelection),
+            new HotkeyBinding(InputPopupHotkeyId, _config.Hotkeys.InputPopup, ShowWindow),
+            new HotkeyBinding(ScreenshotOcrHotkeyId, _config.Hotkeys.ScreenshotOcr, InvokeScreenshotOcr),
+        ]);
+    }
+
+    private void InvokeScreenshotOcr()
+        => _tray?.ShowBalloon("VeloTrans", "截图 OCR 将在后续版本提供");
+
+    private string? HotkeyTextOf(string id)
+        => id switch
+        {
+            SelectionTranslateHotkeyId => _config.Hotkeys.SelectionTranslate,
+            InputPopupHotkeyId => _config.Hotkeys.InputPopup,
+            ScreenshotOcrHotkeyId => _config.Hotkeys.ScreenshotOcr,
+            _ => null,
+        };
 
     private void ReportHotkeyFailure(string hotkeyText, string? error)
         => _tray?.ShowBalloon(
             "VeloTrans",
-            $"全局热键 {hotkeyText} 注册失败：{error}。可双击托盘图标或右键菜单打开翻译窗口。");
+            string.IsNullOrEmpty(hotkeyText)
+                ? $"全局热键注册失败：{error}。可双击托盘图标或右键菜单打开翻译窗口。"
+                : $"全局热键 {hotkeyText} 注册失败：{error}。可双击托盘图标或右键菜单打开翻译窗口。");
 
     private static void ActivateExistingInstance()
     {
@@ -331,6 +374,128 @@ public partial class App : Wpf.Application
     private void OnHotkeyCallbackError(string id, Exception exception)
     {
         Trace.WriteLine($"[VeloTrans] 热键 {id} 回调异常：{exception.Message}");
+    }
+
+    // ------------------------------------------------------------------ 设置窗
+
+    /// <summary>打开设置窗（单例）：已打开则激活前置。</summary>
+    private void OpenSettings()
+    {
+        if (_exiting)
+        {
+            return;
+        }
+
+        if (_settings is null)
+        {
+            // 不设 Owner：浮窗会临时置顶抢前台，被它拥有的窗口会跟着置顶。
+            var window = new SettingsWindow { Commit = CommitSettings };
+            window.RecordingChanged += paused => _hotkeyBinder?.SetPaused(paused);
+            // 录制中途直接关窗时焦点事件不保证送达：这里兜底恢复全局热键。
+            window.Closed += (_, _) =>
+            {
+                _hotkeyBinder?.SetPaused(false);
+                _settings = null;
+            };
+            try
+            {
+                window.LoadFrom(_config);
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine($"[VeloTrans] 设置窗填充失败：{ex.Message}");
+            }
+
+            _settings = window;
+        }
+
+        _settings.Show();
+        if (_settings.WindowState == Wpf.WindowState.Minimized)
+        {
+            _settings.WindowState = Wpf.WindowState.Normal;
+        }
+
+        _settings.Activate();
+    }
+
+    /// <summary>
+    /// 保存设置：先试探性重新注册热键（任一失败即整体回滚、不写配置，窗口保持打开），
+    /// 通过后写回 <see cref="AppConfig"/> 并落盘，再立即应用主题、置顶、开机自启与设备模式。
+    /// </summary>
+    private IReadOnlyList<SettingsError> CommitSettings(SettingsDraft draft)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+
+        IReadOnlyDictionary<string, string> hotkeyErrors = _hotkeyBinder?.Configure(
+        [
+            new HotkeyBinding(SelectionTranslateHotkeyId, draft.SelectionTranslate, CaptureSelection),
+            new HotkeyBinding(InputPopupHotkeyId, draft.InputPopup, ShowWindow),
+            new HotkeyBinding(ScreenshotOcrHotkeyId, draft.ScreenshotOcr, InvokeScreenshotOcr),
+        ]) ?? new Dictionary<string, string>();
+
+        if (hotkeyErrors.Count > 0)
+        {
+            return hotkeyErrors
+                .Select(kv => new SettingsError(HotkeyRules.HotkeyField(kv.Key), kv.Value))
+                .ToList();
+        }
+
+        bool deviceChanged = draft.DeviceMode != _config.Llm.DeviceMode;
+        draft.ApplyTo(_config);
+
+        List<SettingsError> warnings = [];
+        try
+        {
+            if (_configService is not null)
+            {
+                _configService.Save();
+            }
+            else
+            {
+                warnings.Add(new SettingsError(string.Empty, "配置文件不可用，本次修改仅在本次运行期间生效"));
+            }
+        }
+        catch (Exception ex)
+        {
+            warnings.Add(new SettingsError(string.Empty, $"设置已生效，但写入配置文件失败：{ex.Message}"));
+        }
+
+        try
+        {
+            if (_theme is not null)
+            {
+                _theme.SetPreference(draft.Theme);
+                _theme.Apply();
+            }
+        }
+        catch (Exception ex)
+        {
+            warnings.Add(new SettingsError(string.Empty, $"主题切换失败：{ex.Message}"));
+        }
+
+        _window?.SetPinned(draft.AlwaysOnTop);
+
+        try
+        {
+            // 值已是目标状态时不写注册表。
+            if (StartupManager.IsEnabled() != draft.StartWithWindows)
+            {
+                StartupManager.SetEnabled(draft.StartWithWindows);
+            }
+        }
+        catch (Exception ex)
+        {
+            warnings.Add(new SettingsError(string.Empty, $"设置已保存，但开机自启未能生效：{ex.Message}"));
+        }
+
+        _tray?.UpdateHotkeyHints(_config.Hotkeys.InputPopup, _config.Hotkeys.SelectionTranslate);
+
+        if (deviceChanged && !_exiting)
+        {
+            RunSafely(ApplyDeviceModeAsync(draft.DeviceMode), $"切换设备模式（{draft.DeviceMode}）");
+        }
+
+        return warnings;
     }
 
     /// <summary>执行一个不阻塞界面的任务，失败时经托盘气泡提示，绝不抛出未观察异常。</summary>

@@ -21,11 +21,21 @@ internal sealed class TrayController : IDisposable
     private readonly WpfControls.ContextMenu _menu;
     private readonly WpfControls.MenuItem _autoModeItem;
     private readonly WpfControls.MenuItem _cpuModeItem;
+    private readonly WpfControls.MenuItem _openItem;
+    private readonly WpfControls.MenuItem _selectionItem;
     private nint _iconHandle;
     private bool _disposed;
+    // 右键菜单弹出前借它拿到前台权限的 1×1 全透明宿主窗（首次右键时才创建）。
+    private Wpf.Window? _foregroundHost;
 
     /// <summary>请求打开翻译窗口（托盘双击 / 菜单项）。</summary>
     public event Action? OpenWindowRequested;
+
+    /// <summary>请求执行划词翻译（与划词热键相同的动作）。</summary>
+    public event Action? SelectionRequested;
+
+    /// <summary>请求打开设置窗。</summary>
+    public event Action? SettingsRequested;
 
     public event Action<DeviceMode>? DeviceModeRequested;
 
@@ -33,7 +43,13 @@ internal sealed class TrayController : IDisposable
 
     public event Action? ExitRequested;
 
-    public TrayController(Wpf.Window placementTarget, DeviceMode currentMode)
+    /// <param name="inputPopupHotkey">输入弹窗热键文本（菜单提示；空则不显示）。</param>
+    /// <param name="selectionHotkey">划词翻译热键文本（菜单提示；空则不显示）。</param>
+    public TrayController(
+        Wpf.Window placementTarget,
+        DeviceMode currentMode,
+        string? inputPopupHotkey = null,
+        string? selectionHotkey = null)
     {
         _placementTarget = placementTarget ?? throw new ArgumentNullException(nameof(placementTarget));
 
@@ -49,8 +65,15 @@ internal sealed class TrayController : IDisposable
             },
         };
 
-        WpfControls.MenuItem openItem = new() { Header = "打开翻译窗口", InputGestureText = "Alt+Space" };
-        openItem.Click += (_, _) => OpenWindowRequested?.Invoke();
+        _openItem = new WpfControls.MenuItem { Header = "打开翻译窗口" };
+        _openItem.Click += (_, _) => OpenWindowRequested?.Invoke();
+
+        _selectionItem = new WpfControls.MenuItem { Header = "划词翻译" };
+        _selectionItem.Click += (_, _) => SelectionRequested?.Invoke();
+        UpdateHotkeyHints(inputPopupHotkey, selectionHotkey);
+
+        WpfControls.MenuItem settingsItem = new() { Header = "设置…" };
+        settingsItem.Click += (_, _) => SettingsRequested?.Invoke();
 
         WpfControls.MenuItem releaseItem = new() { Header = "立即释放显存 / 模型" };
         releaseItem.Click += (_, _) => ReleaseRequested?.Invoke();
@@ -64,10 +87,12 @@ internal sealed class TrayController : IDisposable
             PlacementTarget = placementTarget,
             Items =
             {
-                openItem,
+                _openItem,
+                _selectionItem,
                 deviceModeItem,
                 releaseItem,
                 new WpfControls.Separator(),
+                settingsItem,
                 exitItem,
             },
         };
@@ -89,6 +114,13 @@ internal sealed class TrayController : IDisposable
     {
         _autoModeItem.IsChecked = mode == DeviceMode.Auto;
         _cpuModeItem.IsChecked = mode == DeviceMode.CpuOnly;
+    }
+
+    /// <summary>同步托盘菜单里热键提示（设置窗保存后调用）。空字符串表示该热键已禁用，不显示提示。</summary>
+    public void UpdateHotkeyHints(string? inputPopupHotkey, string? selectionHotkey)
+    {
+        _openItem.InputGestureText = inputPopupHotkey?.Trim() ?? string.Empty;
+        _selectionItem.InputGestureText = selectionHotkey?.Trim() ?? string.Empty;
     }
 
     /// <summary>温和提示（如热键冲突）；不阻塞调用方。</summary>
@@ -128,6 +160,8 @@ internal sealed class TrayController : IDisposable
             _notifyIcon.Visible = false;
             _notifyIcon.Icon = null;
             _notifyIcon.Dispose();
+            _foregroundHost?.Close();
+            _foregroundHost = null;
         }
         catch (Exception ex)
         {
@@ -149,16 +183,53 @@ internal sealed class TrayController : IDisposable
 
         try
         {
-            // 在鼠标位置弹出；点别处或选择菜单项后自动收起。
-            if (!_menu.IsOpen)
+            if (_menu.IsOpen)
             {
-                _menu.IsOpen = true;
+                return;
             }
+
+            // 加固弹出：先让本进程持有前台窗口再打开菜单。否则由任务栏点击发起的 WPF ContextMenu 在
+            // 点击桌面其他区域时可能不收起（弹窗失去前台时才自动关闭）。
+            nint hwnd = GetMenuForegroundHandle();
+            if (hwnd == 0 || !AppNative.SetForeground(hwnd))
+            {
+                System.Diagnostics.Trace.WriteLine("[VeloTrans] 托盘菜单弹出前未取得前台（忽略）");
+            }
+
+            // 在鼠标位置弹出；点别处或选择菜单项后自动收起。
+            _menu.IsOpen = true;
         }
         catch (Exception ex)
         {
             System.Diagnostics.Trace.WriteLine($"[VeloTrans] 托盘菜单弹出失败（忽略）：{ex.Message}");
         }
+    }
+
+    /// <summary>
+    /// 弹出菜单前用于 SetForegroundWindow 的句柄：菜单自身仍持有窗口时用它，否则用隐藏宿主窗
+    /// （实测隐藏窗口同样可以被设为前台，所以宿主窗从不显示）。
+    /// 翻译浮窗常处于隐藏状态，且不应因右键托盘被意外激活，所以不借用它。
+    /// </summary>
+    private nint GetMenuForegroundHandle()
+    {
+        if (Wpf.Interop.HwndSource.FromVisual(_menu) is Wpf.Interop.HwndSource { IsDisposed: false } menuSource)
+        {
+            return menuSource.Handle;
+        }
+
+        // 懒创建：从不右键托盘的用户不付出这个窗口的代价。
+        _foregroundHost ??= new Wpf.Window
+        {
+            Title = string.Empty,
+            WindowStyle = Wpf.WindowStyle.None,
+            ResizeMode = Wpf.ResizeMode.NoResize,
+            ShowInTaskbar = false,
+            ShowActivated = false,
+            Width = 1,
+            Height = 1,
+        };
+
+        return new Wpf.Interop.WindowInteropHelper(_foregroundHost).EnsureHandle();
     }
 
     private WpfControls.MenuItem CreateModeItem(string header, DeviceMode mode, DeviceMode current)

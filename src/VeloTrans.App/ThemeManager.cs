@@ -24,7 +24,8 @@ public sealed class ThemeManager : IDisposable
     private static ResourceDictionary? s_dark;
     private static ResourceDictionary? s_light;
 
-    private readonly string _preference;
+    private string _preference;
+    private bool _forceNotify;
     private bool _subscribed;
     private bool _disposed;
 
@@ -71,6 +72,35 @@ public sealed class ThemeManager : IDisposable
         }
     }
 
+    /// <summary>
+    /// 更新主题偏好（设置窗保存后调用），返回偏好是否变化。实际生效的主题由随后的 <see cref="Apply"/> 应用；
+    /// 即使实际主题没变（如 Light → System 而系统正是浅色），Apply 也会触发一次 <see cref="ThemeChanged"/>。
+    /// </summary>
+    public bool SetPreference(string? preference)
+    {
+        string normalized = preference?.Trim() ?? string.Empty;
+        if (string.Equals(normalized, _preference, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        _preference = normalized;
+        _forceNotify = true;
+
+        // 只有 System 偏好才需要跟随系统切换。
+        if (IsSystemPreference(normalized))
+        {
+            StartSystemTracking();
+        }
+        else if (_subscribed)
+        {
+            _subscribed = false;
+            SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
+        }
+
+        return true;
+    }
+
     /// <summary>解析并应用当前主题；可重复调用。须在 UI 线程执行。</summary>
     public void Apply()
     {
@@ -81,7 +111,8 @@ public sealed class ThemeManager : IDisposable
         }
 
         AppTheme theme = ResolveEffectiveTheme(_preference, IsSystemUsingLightTheme());
-        bool changed = theme != EffectiveTheme;
+        bool changed = theme != EffectiveTheme || _forceNotify;
+        _forceNotify = false;
         EffectiveTheme = theme;
 
         ResourceDictionary palette = theme == AppTheme.Dark
