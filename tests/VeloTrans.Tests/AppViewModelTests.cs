@@ -266,3 +266,51 @@ public class AppViewModelTests
         }
     }
 }
+
+public class OutsideClickDismissTests
+{
+    [Fact]
+    public void OutsideClicks_FirstDoesNotClose_SecondClosesAndResets()
+    {
+        var tracker = new VeloTrans.App.OutsideClickDismissTracker(requiredOutsideClicks: 2);
+
+        Assert.False(tracker.RecordMouseDown(isInsidePopup: false, isDropdownOpen: false, isPinned: false));
+        Assert.Equal(1, tracker.OutsideClicks);
+
+        Assert.True(tracker.RecordMouseDown(isInsidePopup: false, isDropdownOpen: false, isPinned: false));
+        Assert.Equal(0, tracker.OutsideClicks);
+
+        // 重置后需要再次点击两次才会关闭。
+        Assert.False(tracker.RecordMouseDown(isInsidePopup: false, isDropdownOpen: false, isPinned: false));
+        Assert.Equal(1, tracker.OutsideClicks);
+    }
+
+    [Fact]
+    public void ClickInsidePopup_ResetsOutsideClickCount()
+    {
+        var tracker = new VeloTrans.App.OutsideClickDismissTracker(requiredOutsideClicks: 2);
+
+        Assert.False(tracker.RecordMouseDown(isInsidePopup: false, isDropdownOpen: false, isPinned: false));
+        Assert.Equal(1, tracker.OutsideClicks);
+
+        Assert.False(tracker.RecordMouseDown(isInsidePopup: true, isDropdownOpen: false, isPinned: false));
+        Assert.Equal(0, tracker.OutsideClicks);
+
+        Assert.False(tracker.RecordMouseDown(isInsidePopup: false, isDropdownOpen: false, isPinned: false));
+        Assert.Equal(1, tracker.OutsideClicks);
+    }
+
+    [Fact]
+    public void PinnedOrDropdownOpen_NeverClosesOrIncrements()
+    {
+        var tracker = new VeloTrans.App.OutsideClickDismissTracker(requiredOutsideClicks: 2);
+
+        Assert.False(tracker.RecordMouseDown(isInsidePopup: false, isDropdownOpen: false, isPinned: true));
+        Assert.False(tracker.RecordMouseDown(isInsidePopup: false, isDropdownOpen: false, isPinned: true));
+        Assert.Equal(0, tracker.OutsideClicks);
+
+        Assert.False(tracker.RecordMouseDown(isInsidePopup: false, isDropdownOpen: true, isPinned: false));
+        Assert.False(tracker.RecordMouseDown(isInsidePopup: false, isDropdownOpen: true, isPinned: false));
+        Assert.Equal(0, tracker.OutsideClicks);
+    }
+}

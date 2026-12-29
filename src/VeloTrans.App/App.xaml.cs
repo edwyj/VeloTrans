@@ -519,6 +519,12 @@ public partial class App : Wpf.Application
             return;
         }
 
+        if (_window is { IsVisible: true, IsPinned: false })
+        {
+            // 打开设置窗时收起未固定的置顶浮窗，避免遮挡设置界面。
+            _window.HideCard();
+        }
+
         if (_settings is null)
         {
             // 不设 Owner：浮窗会临时置顶抢前台，被它拥有的窗口会跟着置顶。

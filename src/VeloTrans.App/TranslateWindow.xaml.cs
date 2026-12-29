@@ -50,7 +50,6 @@ public partial class TranslateWindow : Wpf.Window
     public const double MinOutputMaxHeight = 140;
     public const double MaxOutputMaxHeight = 540;
 
-    private static readonly TimeSpan HideDelay = TimeSpan.FromMilliseconds(140);
     private static readonly TimeSpan HintDuration = TimeSpan.FromMilliseconds(1400);
     private static readonly TimeSpan CopyFlashDuration = TimeSpan.FromMilliseconds(1200);
     private static readonly TimeSpan FocusPollInterval = TimeSpan.FromMilliseconds(16);
@@ -69,7 +68,8 @@ public partial class TranslateWindow : Wpf.Window
     private readonly ILlmEngine _engine;
     private readonly ITtsEngine? _tts;
     private readonly TranslateSession _session;
-    private readonly DispatcherTimer _hideTimer;
+    private readonly OutsideClickDismissTracker _dismissTracker = new(requiredOutsideClicks: 2);
+    private readonly OutsideClickDismissWatcher _outsideClickWatcher = new();
     private readonly DispatcherTimer _focusTimer;
     private readonly DispatcherTimer _hintTimer;
     private readonly DispatcherTimer _copySourceFlashTimer;
@@ -130,7 +130,6 @@ public partial class TranslateWindow : Wpf.Window
         UpdateSourceHelpers();
         UpdateOutputVisibility();
 
-        _hideTimer = new DispatcherTimer(HideDelay, DispatcherPriority.Background, OnHideTimerTick, Dispatcher);
         _focusTimer = new DispatcherTimer(FocusPollInterval, DispatcherPriority.Input, OnFocusTimerTick, Dispatcher);
         _hintTimer = new DispatcherTimer(HintDuration, DispatcherPriority.Background, OnHintTimerTick, Dispatcher);
         _copySourceFlashTimer = new DispatcherTimer(CopyFlashDuration, DispatcherPriority.Background, OnCopySourceFlashTick, Dispatcher);
@@ -138,10 +137,7 @@ public partial class TranslateWindow : Wpf.Window
 
         SourceInitialized += OnSourceInitialized;
         Activated += OnWindowActivated;
-        Deactivated += OnWindowDeactivated;
         PreviewKeyDown += OnWindowPreviewKeyDown;
-        SourceBox.DropDownClosed += OnLanguageDropDownClosed;
-        TargetBox.DropDownClosed += OnLanguageDropDownClosed;
 
         _session.DeltaReceived += OnSessionDelta;
         _session.StateChanged += OnSessionStateChanged;
@@ -566,7 +562,6 @@ public partial class TranslateWindow : Wpf.Window
             WindowState = Wpf.WindowState.Normal;
         }
 
-        _hideTimer.Stop();
         Topmost = true;
         Activate();
         if (!IsActive)
@@ -574,7 +569,9 @@ public partial class TranslateWindow : Wpf.Window
             AppNative.SetForeground(new Wpf.Interop.WindowInteropHelper(this).Handle);
         }
 
-        Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(ReleaseTopmostIfNotPinned));
+        _dismissTracker.Reset();
+        SyncOutsideClickWatcher();
+
         if (focusInput)
         {
             _focusTicks = 0;
@@ -595,12 +592,13 @@ public partial class TranslateWindow : Wpf.Window
         CardSlideTransform.BeginAnimation(WpfMedia.TranslateTransform.YProperty, new DoubleAnimation(6.0, 0.0, duration) { EasingFunction = ease });
     }
 
-    /// <summary>隐藏窗口并取消进行中的翻译流与朗读（Esc / 关闭按钮 / 失焦）。</summary>
+    /// <summary>隐藏窗口并取消进行中的翻译流与朗读（Esc / 关闭按钮 / 连续两次点击外部）。</summary>
     public void HideCard()
     {
         _ocrPendingActive = false;
         _focusTimer.Stop();
-        _hideTimer.Stop();
+        _dismissTracker.Reset();
+        _outsideClickWatcher.Stop();
         StopSpeaking();
         _session.Cancel();
         if (IsVisible)
@@ -609,7 +607,7 @@ public partial class TranslateWindow : Wpf.Window
         }
     }
 
-    /// <summary>退出前调用：解除订阅、取消请求与朗读、隐藏。此后窗口不再可用。</summary>
+    /// <summary>退出前调用：解除订阅、卸载鼠标钩子、取消请求与朗读、隐藏。此后窗口不再可用。</summary>
     public void PrepareForExit()
     {
         if (_detached)
@@ -619,10 +617,10 @@ public partial class TranslateWindow : Wpf.Window
 
         _detached = true;
         _focusTimer.Stop();
-        _hideTimer.Stop();
         _hintTimer.Stop();
         _copySourceFlashTimer.Stop();
         _copyOutputFlashTimer.Stop();
+        _outsideClickWatcher.Dispose();
         StopSpeaking();
         _session.StateChanged -= OnSessionStateChanged;
         _session.DeltaReceived -= OnSessionDelta;
@@ -675,20 +673,50 @@ public partial class TranslateWindow : Wpf.Window
     private void PinButton_Changed(object sender, Wpf.RoutedEventArgs e)
     {
         UpdatePinGlyph();
-        Topmost = IsPinned;
-        if (!IsPinned && IsVisible && !IsActive)
-        {
-            ScheduleHide();
-        }
+        Topmost = true;
+        _dismissTracker.Reset();
+        SyncOutsideClickWatcher();
     }
 
     private void UpdatePinGlyph() => PinGlyph.Text = IsPinned ? "\uE840" : "\uE718";
 
-    private void ReleaseTopmostIfNotPinned()
+    private void SyncOutsideClickWatcher()
     {
-        if (!_detached && !IsPinned)
+        if (_detached || !IsVisible || IsPinned)
         {
-            Topmost = false;
+            _outsideClickWatcher.Stop();
+            _dismissTracker.Reset();
+            return;
+        }
+
+        _outsideClickWatcher.Start(OnGlobalMouseDown);
+    }
+
+    private void OnGlobalMouseDown(int screenPxX, int screenPxY)
+    {
+        _ = Dispatcher.BeginInvoke(
+            DispatcherPriority.Input,
+            new Action(() => HandleGlobalMouseDown(screenPxX, screenPxY)));
+    }
+
+    private void HandleGlobalMouseDown(int screenPxX, int screenPxY)
+    {
+        if (_detached || !IsVisible)
+        {
+            return;
+        }
+
+        nint hwnd = new Wpf.Interop.WindowInteropHelper(this).Handle;
+        bool isInside = ScreenCaptureHelper.TryGetWindowPhysicalRect(hwnd, out PixelRect rect)
+            && screenPxX >= rect.X
+            && screenPxX < rect.X + rect.Width
+            && screenPxY >= rect.Y
+            && screenPxY < rect.Y + rect.Height;
+
+        bool dropdownOpen = SourceBox.IsDropDownOpen || TargetBox.IsDropDownOpen;
+        if (_dismissTracker.RecordMouseDown(isInside, dropdownOpen, IsPinned))
+        {
+            HideCard();
         }
     }
 
@@ -883,16 +911,7 @@ public partial class TranslateWindow : Wpf.Window
         }
     }
 
-    private void OnLanguageDropDownClosed(object? sender, EventArgs e)
-    {
-        if (IsVisible && !IsPinned && !IsActive)
-        {
-            ScheduleHide();
-        }
-    }
-
-    private static VeloTrans.Core.Language SelectedLanguage(WpfControls.ComboBox box)
-        => (box.SelectedItem as LanguageOption)?.Value ?? VeloTrans.Core.Language.Auto;
+    private void OnWindowActivated(object? sender, EventArgs e) => _dismissTracker.Reset();
 
     private void CopySourceButton_Click(object sender, Wpf.RoutedEventArgs e)
         => CopyToClipboard(SourceTextBox.Text, isSource: true);
@@ -1127,31 +1146,8 @@ public partial class TranslateWindow : Wpf.Window
 
     // ------------------------------------------------------------------ 显隐与焦点
 
-    private void OnWindowActivated(object? sender, EventArgs e) => _hideTimer.Stop();
-
-    private void OnWindowDeactivated(object? sender, EventArgs e) => ScheduleHide();
-
-    private void ScheduleHide()
-    {
-        _hideTimer.Stop();
-        _hideTimer.Start();
-    }
-
-    private void OnHideTimerTick(object? sender, EventArgs e)
-    {
-        _hideTimer.Stop();
-        if (_detached || !IsVisible || IsPinned || IsActive)
-        {
-            return;
-        }
-
-        if (SourceBox.IsDropDownOpen || TargetBox.IsDropDownOpen)
-        {
-            return;
-        }
-
-        HideCard();
-    }
+    private static VeloTrans.Core.Language SelectedLanguage(WpfControls.ComboBox box)
+        => (box.SelectedItem as LanguageOption)?.Value ?? VeloTrans.Core.Language.Auto;
 
     private void OnFocusTimerTick(object? sender, EventArgs e)
     {

@@ -390,7 +390,7 @@
                     <primitives:ToggleButton x:Name="PinButton" Grid.Column="7"
                                              Style="{StaticResource IconToggleButton}" Margin="0,0,2,0"
                                              Checked="PinButton_Changed" Unchecked="PinButton_Changed"
-                                             ToolTip="置顶（置顶后不因失焦隐藏）">
+                                             ToolTip="固定（固定后点击外部不关闭）">
                         <TextBlock x:Name="PinGlyph" Text="&#xE718;" />
                     </primitives:ToggleButton>
 
