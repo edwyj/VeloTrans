@@ -29,8 +29,8 @@ public sealed class LlmConfig
     /// <summary>Auto 模式下启用 GPU 的利用率上限（百分比）。</summary>
     public int MaxGpuUtilPercent { get; set; } = 85;
 
-    /// <summary>无请求多久后回收 llama-server（秒）。</summary>
-    public int IdleTimeoutSeconds { get; set; } = 300;
+    /// <summary>无请求多久后回收 llama-server（秒）；显存紧张时会通过 YieldVramThresholdMb 立即礼让。</summary>
+    public int IdleTimeoutSeconds { get; set; } = 900;
 
     public int ContextSize { get; set; } = 4096;
 

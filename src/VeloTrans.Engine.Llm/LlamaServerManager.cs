@@ -44,7 +44,7 @@ public sealed class LlamaServerManager : ILlmEngine
 
     private const int LogCapacity = 100;
     private const int StderrTailLines = 20;
-    private const int HealthPollIntervalMs = 100;
+    private const int HealthPollIntervalMs = 30;
     private const int ProcessExitWaitMs = 5000;
     private const int MaxRequestSeconds = 600;
 
@@ -106,6 +106,16 @@ public sealed class LlamaServerManager : ILlmEngine
         }
 
         _sseClient = new LlamaSseClient(_httpClient);
+
+        // 后台预探测最佳 Vulkan 独显，避免首次翻译时额外等待 --list-devices。
+        if (_config.Llm.DeviceMode != DeviceMode.CpuOnly)
+        {
+            string serverPath = PathResolver.ResolvePath(_config.Llm.ServerPath);
+            if (File.Exists(serverPath))
+            {
+                _ = Task.Run(() => LlamaDeviceSelector.ProbeBestVulkanDeviceAsync(serverPath));
+            }
+        }
     }
 
     public LlamaServerManager(ConfigService configService, IGpuMonitor? gpuMonitor = null, HttpClient? httpClient = null)
@@ -548,10 +558,29 @@ public sealed class LlamaServerManager : ILlmEngine
             startInfo.ArgumentList.Add("--port");
             startInfo.ArgumentList.Add(port.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
+            string? selectedVulkanDevice = null;
             if (decision.Backend == ExecutionBackend.Gpu)
             {
+                using var probeCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                probeCts.CancelAfter(TimeSpan.FromSeconds(5));
+                try
+                {
+                    selectedVulkanDevice = await LlamaDeviceSelector.ProbeBestVulkanDeviceAsync(serverPath, probeCts.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                {
+                    selectedVulkanDevice = null;
+                }
+
+                if (!string.IsNullOrEmpty(selectedVulkanDevice))
+                {
+                    startInfo.ArgumentList.Add("-dev");
+                    startInfo.ArgumentList.Add(selectedVulkanDevice);
+                }
+
                 startInfo.ArgumentList.Add("--n-gpu-layers");
                 startInfo.ArgumentList.Add("99");
+                startInfo.ArgumentList.Add("--no-warmup");
             }
             else
             {
@@ -591,7 +620,8 @@ public sealed class LlamaServerManager : ILlmEngine
                 throw;
             }
 
-            AppendLog($"[VeloTrans] 启动 {decision.Backend}（pid={process.Id}, port={port}）：{decision.Reason}");
+            string devNote = selectedVulkanDevice is null ? string.Empty : $", dev={selectedVulkanDevice}";
+            AppendLog($"[VeloTrans] 启动 {decision.Backend}（pid={process.Id}, port={port}{devNote}）：{decision.Reason}");
             await WaitForHealthyAsync(session, ct).ConfigureAwait(false);
             return session;
         }

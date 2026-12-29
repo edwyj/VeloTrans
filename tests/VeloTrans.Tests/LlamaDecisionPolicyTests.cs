@@ -126,3 +126,63 @@ public class LlamaDecisionPolicyTests
         Assert.Throws<ArgumentNullException>(() => LlamaDecisionPolicy.ResolveCpuThreads(null!));
     }
 }
+
+public class LlamaDeviceSelectorTests
+{
+    [Fact]
+    public void PickBestVulkanDevice_NvidiaAndIntel_SelectsNvidia()
+    {
+        const string output = """
+            Available devices:
+              Vulkan0: NVIDIA GeForce RTX 5060 Laptop GPU (7899 MiB, 7131 MiB free)
+              Vulkan1: Intel(R) RaptorLake-S Mobile Graphics Controller (16182 MiB, 15414 MiB free)
+            """;
+
+        Assert.Equal("Vulkan0", LlamaDeviceSelector.PickBestVulkanDevice(output));
+    }
+
+    [Fact]
+    public void PickBestVulkanDevice_IntelFirstNvidiaSecond_SelectsNvidia()
+    {
+        const string output = """
+            Available devices:
+              Vulkan0: Intel(R) UHD Graphics 770 (16000 MiB, 15000 MiB free)
+              Vulkan1: NVIDIA GeForce RTX 4070 (12288 MiB, 11000 MiB free)
+            """;
+
+        Assert.Equal("Vulkan1", LlamaDeviceSelector.PickBestVulkanDevice(output));
+    }
+
+    [Fact]
+    public void PickBestVulkanDevice_AmdIntegratedAndDiscrete_SelectsDiscrete()
+    {
+        const string output = """
+            Available devices:
+              Vulkan0: AMD Radeon(TM) Graphics (8192 MiB, 7000 MiB free)
+              Vulkan1: AMD Radeon RX 7800 XT (16384 MiB, 15500 MiB free)
+            """;
+
+        Assert.Equal("Vulkan1", LlamaDeviceSelector.PickBestVulkanDevice(output));
+    }
+
+    [Fact]
+    public void PickBestVulkanDevice_SingleIntegratedGpu_SelectsIt()
+    {
+        const string output = """
+            Available devices:
+              Vulkan0: Intel(R) Iris Xe Graphics (16000 MiB, 12000 MiB free)
+            """;
+
+        Assert.Equal("Vulkan0", LlamaDeviceSelector.PickBestVulkanDevice(output));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   \n  ")]
+    [InlineData("Available devices:\n  Vulkan0: Microsoft Basic Render Driver (1024 MiB, 1024 MiB free)")]
+    public void PickBestVulkanDevice_NoHardwareGpu_ReturnsNull(string? output)
+    {
+        Assert.Null(LlamaDeviceSelector.PickBestVulkanDevice(output));
+    }
+}
