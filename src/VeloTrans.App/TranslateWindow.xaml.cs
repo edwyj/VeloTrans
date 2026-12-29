@@ -55,11 +55,16 @@ public partial class TranslateWindow : Wpf.Window
     private const string ErrorBrush = "ErrorBrush";
 
     private readonly ILlmEngine _engine;
+    private readonly ITtsEngine? _tts;
     private readonly TranslateSession _session;
     private readonly DispatcherTimer _hideTimer;
     private readonly DispatcherTimer _focusTimer;
     private readonly DispatcherTimer _hintTimer;
     private readonly StringBuilder _pendingOutput = new();
+
+    private enum SpeakSide { None, Source, Output }
+    private SpeakSide _speakSide;
+    private int _speakGeneration;
 
     private EngineStatusSnapshot _engineStatus = EngineStatusSnapshot.Initial;
     private TranslateSessionState? _sessionState;
@@ -74,9 +79,10 @@ public partial class TranslateWindow : Wpf.Window
     private ThemeManager? _theme;
     private string? _hintBrushKey;
 
-    public TranslateWindow(ILlmEngine engine, bool pinned = false)
+    public TranslateWindow(ILlmEngine engine, bool pinned = false, ITtsEngine? tts = null)
     {
         _engine = engine ?? throw new ArgumentNullException(nameof(engine));
+        _tts = tts;
         _session = new TranslateSession(engine);
 
         InitializeComponent();
@@ -201,7 +207,8 @@ public partial class TranslateWindow : Wpf.Window
             anchorX, anchorY, width, height,
             workArea.Left, workArea.Top, workArea.Width, workArea.Height);
 
-        // 上一条还在流式输出时：先停掉，再填入新原文。
+        // 上一条还在流式输出或朗读时：先停掉，再填入新原文。
+        StopSpeaking();
         _session.Cancel();
         OutputTextBox.Clear();
         SourceTextBox.Text = text; // TextChanged → 会话启动防抖
@@ -277,11 +284,12 @@ public partial class TranslateWindow : Wpf.Window
         _focusTimer.Start();
     }
 
-    /// <summary>隐藏窗口并取消进行中的翻译流（Esc / 关闭按钮 / 失焦）。</summary>
+    /// <summary>隐藏窗口并取消进行中的翻译流与朗读（Esc / 关闭按钮 / 失焦）。</summary>
     public void HideCard()
     {
         _focusTimer.Stop();
         _hideTimer.Stop();
+        StopSpeaking();
         _session.Cancel();
         if (IsVisible)
         {
@@ -289,7 +297,7 @@ public partial class TranslateWindow : Wpf.Window
         }
     }
 
-    /// <summary>退出前调用：解除订阅、取消请求、隐藏。此后窗口不再可用。</summary>
+    /// <summary>退出前调用：解除订阅、取消请求与朗读、隐藏。此后窗口不再可用。</summary>
     public void PrepareForExit()
     {
         if (_detached)
@@ -301,6 +309,7 @@ public partial class TranslateWindow : Wpf.Window
         _focusTimer.Stop();
         _hideTimer.Stop();
         _hintTimer.Stop();
+        StopSpeaking();
         _session.StateChanged -= OnSessionStateChanged;
         _session.DeltaReceived -= OnSessionDelta;
         _engine.StatusChanged -= OnEngineStatusChanged;
@@ -435,6 +444,94 @@ public partial class TranslateWindow : Wpf.Window
     private void CopySourceButton_Click(object sender, Wpf.RoutedEventArgs e) => CopyToClipboard(SourceTextBox.Text);
 
     private void CopyOutputButton_Click(object sender, Wpf.RoutedEventArgs e) => CopyToClipboard(OutputTextBox.Text);
+
+    private void SpeakSourceButton_Click(object sender, Wpf.RoutedEventArgs e)
+        => ToggleSpeak(SpeakSide.Source, SourceTextBox.Text, SelectedLanguage(SourceBox));
+
+    private void SpeakOutputButton_Click(object sender, Wpf.RoutedEventArgs e)
+        => ToggleSpeak(SpeakSide.Output, OutputTextBox.Text, SelectedLanguage(TargetBox));
+
+    private void ToggleSpeak(SpeakSide side, string text, Language language)
+    {
+        if (_tts is null)
+        {
+            ShowHint("朗读引擎未就绪", isError: true);
+            return;
+        }
+
+        if (_speakSide == side)
+        {
+            StopSpeaking();
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            ShowHint("没有可朗读的内容", isError: true);
+            return;
+        }
+
+        int generation = ++_speakGeneration;
+        _speakSide = side;
+        UpdateSpeakButtons();
+
+        _ = SpeakInBackgroundAsync(generation, text, language);
+    }
+
+    private async Task SpeakInBackgroundAsync(int generation, string text, Language language)
+    {
+        try
+        {
+            await _tts!.SpeakAsync(text, language).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // 主动停止或被新朗读打断：正常忽略。
+        }
+        catch (Exception ex)
+        {
+            await Dispatcher.InvokeAsync(() =>
+            {
+                if (!_detached && generation == _speakGeneration)
+                {
+                    ShowHint($"朗读失败：{ex.Message}", isError: true);
+                }
+            });
+        }
+        finally
+        {
+            await Dispatcher.InvokeAsync(() =>
+            {
+                if (!_detached && generation == _speakGeneration)
+                {
+                    _speakSide = SpeakSide.None;
+                    UpdateSpeakButtons();
+                }
+            });
+        }
+    }
+
+    private void StopSpeaking()
+    {
+        _speakGeneration++;
+        bool wasSpeaking = _speakSide != SpeakSide.None;
+        _speakSide = SpeakSide.None;
+        UpdateSpeakButtons();
+        if (wasSpeaking && _tts is not null)
+        {
+            _ = _tts.StopAsync().ContinueWith(
+                static t => Trace.WriteLine($"[VeloTrans] 停止朗读异常（忽略）：{t.Exception?.GetBaseException().Message}"),
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted,
+                TaskScheduler.Default);
+        }
+    }
+
+    private void UpdateSpeakButtons()
+    {
+        SpeakSourceButton.Content = _speakSide == SpeakSide.Source ? "■ 停止" : "朗读";
+        SpeakOutputButton.Content = _speakSide == SpeakSide.Output ? "■ 停止" : "朗读";
+    }
 
     private void CopyToClipboard(string text)
     {

@@ -3,6 +3,7 @@ using VeloTrans.Core;
 using VeloTrans.Core.Configuration;
 using VeloTrans.Core.Engines;
 using VeloTrans.Engine.Llm;
+using VeloTrans.Engine.Tts;
 using VeloTrans.Win32;
 using Wpf = System.Windows;
 
@@ -30,6 +31,7 @@ public partial class App : Wpf.Application
     private ConfigService? _configService;
     private AppConfig _config = AppConfig.CreateDefault();
     private ILlmEngine? _engine;
+    private ITtsEngine? _tts;
     private GlobalHotkeyManager? _hotkeys;
     private HotkeyBinder? _hotkeyBinder;
     private TrayController? _tray;
@@ -134,7 +136,24 @@ public partial class App : Wpf.Application
             Trace.WriteLine($"[VeloTrans] 浮窗收尾异常（忽略）：{ex.Message}");
         }
 
-        // 4. 结束 llama-server.exe 子进程并归还显存
+        // 4. 释放 TTS 模型并结束 llama-server.exe 子进程、归还显存
+        if (_tts is not null)
+        {
+            try
+            {
+                if (!_tts.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(3)))
+                {
+                    Trace.WriteLine("[VeloTrans] 等待 TTS 引擎释放超时（忽略）。");
+                }
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine($"[VeloTrans] TTS 引擎释放异常（忽略）：{ex.Message}");
+            }
+
+            _tts = null;
+        }
+
         if (_engine is not null)
         {
             try
@@ -169,7 +188,8 @@ public partial class App : Wpf.Application
         _theme.StartSystemTracking();
 
         _engine = new LlamaServerManager(_config);
-        _window = new TranslateWindow(_engine, pinned: _config.Ui.AlwaysOnTop);
+        _tts = new SupertonicTtsEngine(_config);
+        _window = new TranslateWindow(_engine, pinned: _config.Ui.AlwaysOnTop, tts: _tts);
         _window.AttachTheme(_theme);
         _window.SettingsRequested += OpenSettings;
 
@@ -368,7 +388,11 @@ public partial class App : Wpf.Application
 
     private void OnReleaseRequested()
     {
-        RunSafely(_engine!.ReleaseAsync(), "释放显存 / 模型");
+        RunSafely(
+            Task.WhenAll(
+                _engine!.ReleaseAsync(),
+                _tts?.ReleaseAsync() ?? Task.CompletedTask),
+            "释放显存 / 模型");
     }
 
     private void OnHotkeyCallbackError(string id, Exception exception)

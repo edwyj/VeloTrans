@@ -322,8 +322,10 @@
             <Grid Height="24" Margin="0,4,0,0">
                 <StackPanel Orientation="Horizontal">
                     <Button Content="复制原文" Style="{StaticResource TextButton}" Click="CopySourceButton_Click" />
-                    <Button Content="朗读" Style="{StaticResource TextButton}" ToolTip="敬请期待" Click="PlaceholderButton_Click" />
-                    <Button Content="合并换行" Style="{StaticResource TextButton}" ToolTip="敬请期待" Click="PlaceholderButton_Click" />
+                    <Button x:Name="SpeakSourceButton" Content="朗读" Style="{StaticResource TextButton}"
+                            ToolTip="朗读原文（再次点击停止）" Click="SpeakSourceButton_Click" />
+                    <Button x:Name="MergeLinesButton" Content="合并换行" Style="{StaticResource TextButton}"
+                            ToolTip="敬请期待" Click="PlaceholderButton_Click" />
                 </StackPanel>
                 <TextBlock x:Name="HintText" HorizontalAlignment="Right" VerticalAlignment="Center"
                            FontSize="11" Foreground="{DynamicResource GpuBrush}" Text="" />
@@ -336,8 +338,12 @@
                      Language="zh-CN" />
 
             <Grid Height="24" Margin="0,4,0,0">
-                <Button Content="复制译文" Style="{StaticResource TextButton}" HorizontalAlignment="Left"
-                        Click="CopyOutputButton_Click" />
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                    <Button Content="复制译文" Style="{StaticResource TextButton}"
+                            Click="CopyOutputButton_Click" />
+                    <Button x:Name="SpeakOutputButton" Content="朗读" Style="{StaticResource TextButton}"
+                            ToolTip="朗读译文（再次点击停止）" Click="SpeakOutputButton_Click" />
+                </StackPanel>
                 <TextBlock x:Name="TranslateStatusText" HorizontalAlignment="Right" VerticalAlignment="Center"
                            FontSize="11" Foreground="{DynamicResource MutedBrush}" Text=""
                            TextTrimming="CharacterEllipsis" />
