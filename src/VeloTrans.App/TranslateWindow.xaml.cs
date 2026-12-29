@@ -69,6 +69,7 @@ public partial class TranslateWindow : Wpf.Window
 
     private string? _rawBeforeMerge;
     private bool _applyingMerge;
+    private bool _ocrPendingActive;
 
     private EngineStatusSnapshot _engineStatus = EngineStatusSnapshot.Initial;
     private TranslateSessionState? _sessionState;
@@ -195,62 +196,205 @@ public partial class TranslateWindow : Wpf.Window
     }
 
     /// <summary>
-    /// 划词翻译：填入取到的选中文本，把浮窗放到光标旁（不越出 <paramref name="workArea"/>，放不下时翻到另一侧或钳制到边界），
+    /// 划词翻译：填入取到的选中文本，把浮窗放到光标旁（不越出工作区，放不下时翻到另一侧或钳制到边界），
     /// 立即开始翻译（跳过防抖）。不影响「居中或记住手动拖动位置」的输入弹窗定位。
     /// </summary>
-    public void ShowForSelection(string text, double anchorX, double anchorY, WorkAreaDip workArea)
+    public void ShowForSelection(
+        string text,
+        double anchorX,
+        double anchorY,
+        WorkAreaDip workArea,
+        PhysicalMonitorArea? physical = null)
     {
         if (_detached || string.IsNullOrWhiteSpace(text))
         {
             return;
         }
 
-        double width = ActualWidth > 0 ? ActualWidth : Width;
-        double height = MeasurePopupHeight(width);
-        (double left, double top) = MonitorBoundsHelper.ClampPopupPosition(
-            anchorX, anchorY, width, height,
-            workArea.Left, workArea.Top, workArea.Width, workArea.Height);
-
-        // 上一条还在流式输出或朗读时：先停掉，再填入新原文。
+        _ocrPendingActive = false;
         StopSpeaking();
         ResetMergeState();
         _session.Cancel();
         OutputTextBox.Clear();
         SourceTextBox.Text = text; // TextChanged → 会话启动防抖
-        WindowStartupLocation = Wpf.WindowStartupLocation.Manual;
-        Left = left;
-        Top = top;
 
-        ShowCore(hint: null, isError: false, brushKey: null);
+        ShowAtAnchor(anchorX, anchorY, workArea, physical, hint: null, isError: false, brushKey: null);
         _session.RetranslateNow();
     }
 
     /// <summary>截图 OCR 正在识别时先在选区附近弹出卡片，给予即时视觉反馈。</summary>
-    public void ShowForOcrPending(double anchorX, double anchorY, WorkAreaDip workArea)
+    public void ShowForOcrPending(
+        double anchorX,
+        double anchorY,
+        WorkAreaDip workArea,
+        PhysicalMonitorArea? physical = null)
     {
         if (_detached)
         {
             return;
         }
 
-        double width = ActualWidth > 0 ? ActualWidth : Width;
-        double height = MeasurePopupHeight(width);
-        (double left, double top) = MonitorBoundsHelper.ClampPopupPosition(
-            anchorX, anchorY, width, height,
-            workArea.Left, workArea.Top, workArea.Width, workArea.Height);
-
+        _ocrPendingActive = true;
         StopSpeaking();
         ResetMergeState();
         _session.Cancel();
         SourceTextBox.Clear();
         OutputTextBox.Clear();
+
+        ShowAtAnchor(anchorX, anchorY, workArea, physical, hint: "正在识别图片文字…", isError: false, brushKey: WarnBrush);
+        TranslateStatusText.Text = "OCR 识别中…";
+        TranslateStatusText.Foreground = BrushOf(WarnBrush);
+    }
+
+    /// <summary>
+    /// OCR 识别完成：若识别中卡片仍可见，原地填入文本并开始翻译，绝不重新计算位置或翻转跳动；
+    /// 仅在高度增加导致底边越过当前显示器底边时做最小向上微调。若用户已关闭卡片则不强行弹出。
+    /// </summary>
+    public void CompleteOcr(
+        string text,
+        double anchorX,
+        double anchorY,
+        WorkAreaDip workArea,
+        PhysicalMonitorArea? physical = null)
+    {
+        if (_detached || string.IsNullOrWhiteSpace(text))
+        {
+            return;
+        }
+
+        if (!_ocrPendingActive)
+        {
+            // 用户在识别过程中主动关闭 / 取消了卡片，不打扰用户。
+            return;
+        }
+
+        _ocrPendingActive = false;
+        if (!IsVisible)
+        {
+            ShowForSelection(text, anchorX, anchorY, workArea, physical);
+            return;
+        }
+
+        StopSpeaking();
+        ResetMergeState();
+        _session.Cancel();
+        OutputTextBox.Clear();
+        HintText.Text = string.Empty;
+        _hintTimer.Stop();
+        SourceTextBox.Text = text;
+        _session.RetranslateNow();
+
+        if (physical is not null)
+        {
+            Dispatcher.BeginInvoke(
+                DispatcherPriority.Loaded,
+                new Action(() => NudgeInsideBottomIfOverflow(physical)));
+        }
+    }
+
+    /// <summary>OCR 未识别到文字或失败：若卡片已可见则原地提示，避免跳动。</summary>
+    public void FailOcrInPlace(string message)
+    {
+        if (_detached)
+        {
+            return;
+        }
+
+        bool wasPendingVisible = _ocrPendingActive && IsVisible;
+        _ocrPendingActive = false;
+
+        if (wasPendingVisible)
+        {
+            ShowHint(message, isError: true);
+            TranslateStatusText.Text = message;
+            TranslateStatusText.Foreground = BrushOf(ErrorBrush);
+            return;
+        }
+
+        ShowForInput(message);
+    }
+
+    private void ShowAtAnchor(
+        double anchorX,
+        double anchorY,
+        WorkAreaDip workArea,
+        PhysicalMonitorArea? physical,
+        string? hint,
+        bool isError,
+        string? brushKey)
+    {
+        double width = ActualWidth > 0 ? ActualWidth : Width;
+        double height = MeasurePopupHeight(width);
+
+        if (physical is not null)
+        {
+            (int leftPx, int topPx) = MonitorBoundsHelper.ClampPopupPositionPhysical(
+                physical.AnchorX,
+                physical.AnchorY,
+                width,
+                height,
+                physical.WorkArea,
+                physical.DpiScale);
+
+            // 先按当前窗口 DPI 写入估算 Left/Top，避免 Show() 首帧在错误屏幕闪烁；随后用 SetWindowPos 精确落位。
+            Wpf.DpiScale currentDpi = WpfMedia.VisualTreeHelper.GetDpi(this);
+            WindowStartupLocation = Wpf.WindowStartupLocation.Manual;
+            Left = leftPx / (currentDpi.DpiScaleX > 0 ? currentDpi.DpiScaleX : 1.0);
+            Top = topPx / (currentDpi.DpiScaleY > 0 ? currentDpi.DpiScaleY : 1.0);
+
+            ShowCore(hint, isError, brushKey, restoreSavedPosition: false);
+
+            nint hwnd = new Wpf.Interop.WindowInteropHelper(this).Handle;
+            ScreenCaptureHelper.SetWindowPhysicalPosition(hwnd, leftPx, topPx);
+            Dispatcher.BeginInvoke(
+                DispatcherPriority.Loaded,
+                new Action(() =>
+                {
+                    if (!_detached && IsVisible && ScreenCaptureHelper.TryGetWindowPhysicalRect(hwnd, out PixelRect actual))
+                    {
+                        if (Math.Abs(actual.X - leftPx) > 2 || Math.Abs(actual.Y - topPx) > 2)
+                        {
+                            ScreenCaptureHelper.SetWindowPhysicalPosition(hwnd, leftPx, topPx);
+                        }
+                    }
+                }));
+            return;
+        }
+
+        (double left, double top) = MonitorBoundsHelper.ClampPopupPosition(
+            anchorX, anchorY, width, height,
+            workArea.Left, workArea.Top, workArea.Width, workArea.Height);
+
         WindowStartupLocation = Wpf.WindowStartupLocation.Manual;
         Left = left;
         Top = top;
+        ShowCore(hint, isError, brushKey, restoreSavedPosition: false);
+    }
 
-        ShowCore(hint: "正在识别图片文字…", isError: false, brushKey: WarnBrush);
-        TranslateStatusText.Text = "OCR 识别中…";
-        TranslateStatusText.Foreground = BrushOf(WarnBrush);
+    private void NudgeInsideBottomIfOverflow(PhysicalMonitorArea physical)
+    {
+        if (_detached || !IsVisible)
+        {
+            return;
+        }
+
+        nint hwnd = new Wpf.Interop.WindowInteropHelper(this).Handle;
+        if (!ScreenCaptureHelper.TryGetWindowPhysicalRect(hwnd, out PixelRect rect))
+        {
+            return;
+        }
+
+        int marginPx = (int)Math.Round(8 * (physical.DpiScale > 0 ? physical.DpiScale : 1.0));
+        int maxBottom = physical.WorkArea.Y + physical.WorkArea.Height - marginPx;
+        if (rect.Y + rect.Height > maxBottom)
+        {
+            int minTop = physical.WorkArea.Y + marginPx;
+            int newTop = Math.Max(minTop, maxBottom - rect.Height);
+            if (newTop != rect.Y)
+            {
+                ScreenCaptureHelper.SetWindowPhysicalPosition(hwnd, rect.X, newTop);
+            }
+        }
     }
 
     /// <summary>浮窗显示后的高度：按固定宽度测量内容（SizeToContent=Height，此时窗口可能尚未显示）。</summary>
@@ -272,7 +416,7 @@ public partial class TranslateWindow : Wpf.Window
         return ActualHeight > 0 ? ActualHeight : 320;
     }
 
-    private void ShowCore(string? hint, bool isError, string? brushKey)
+    private void ShowCore(string? hint, bool isError, string? brushKey, bool restoreSavedPosition = true)
     {
         if (_detached)
         {
@@ -283,7 +427,11 @@ public partial class TranslateWindow : Wpf.Window
         {
             try
             {
-                RestoreSavedPosition();
+                if (restoreSavedPosition)
+                {
+                    RestoreSavedPosition();
+                }
+
                 Show();
             }
             catch (Exception ex)
@@ -320,6 +468,7 @@ public partial class TranslateWindow : Wpf.Window
     /// <summary>隐藏窗口并取消进行中的翻译流与朗读（Esc / 关闭按钮 / 失焦）。</summary>
     public void HideCard()
     {
+        _ocrPendingActive = false;
         _focusTimer.Stop();
         _hideTimer.Stop();
         StopSpeaking();

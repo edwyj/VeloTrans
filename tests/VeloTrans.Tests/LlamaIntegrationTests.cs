@@ -111,6 +111,7 @@ public sealed class LlamaIntegrationTests
     {
         AppConfig config = CreateConfig();
         config.Llm.DeviceMode = DeviceMode.Auto;
+        GpuStatus liveGpu = new NvmlDxgiGpuMonitor().GetGpuStatus();
         await using var engine = new LlamaServerManager(config);
 
         string result = await TranslateAsync(engine, new TranslationRequest("今日はいい天気ですね。", Language.Japanese, Language.Chinese));
@@ -120,7 +121,16 @@ public sealed class LlamaIntegrationTests
             HiraganaKatakana.IsMatch(result),
             $"JA→ZH 译文不应照抄日文假名，实际：{result}");
         Assert.False(Garbage.IsMatch(result), $"JA→ZH 译文含乱码，实际：{result}");
-        Assert.Contains(engine.CurrentStatus.State, new[] { EngineState.WarmGpu, EngineState.WarmCpu });
+
+        if (liveGpu.IsAvailable && liveGpu.FreeVramMb >= config.Llm.MinFreeVramMb && liveGpu.UtilizationPercent < config.Llm.MaxGpuUtilPercent)
+        {
+            Assert.Equal(EngineState.WarmGpu, engine.CurrentStatus.State);
+            Assert.Equal(ExecutionBackend.Gpu, engine.Server!.Backend);
+        }
+        else
+        {
+            Assert.Contains(engine.CurrentStatus.State, new[] { EngineState.WarmGpu, EngineState.WarmCpu });
+        }
 
         LlamaServerInfo server = engine.Server!;
         AssertProcessAlive(server.ProcessId);

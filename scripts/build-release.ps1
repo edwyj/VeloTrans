@@ -17,6 +17,17 @@ $distRoot = Join-Path $repoRoot "dist"
 $liteDir = Join-Path $distRoot "VeloTrans-$Runtime-lite"
 $fullDir = Join-Path $distRoot "VeloTrans-$Runtime-full"
 
+$liteConfigBackup = $null
+$fullConfigBackup = $null
+$liteExistingConfig = Join-Path $liteDir "config.json"
+$fullExistingConfig = Join-Path $fullDir "config.json"
+if (Test-Path $liteExistingConfig) {
+    $liteConfigBackup = Get-Content -Path $liteExistingConfig -Raw -Encoding UTF8
+}
+if ((-not $SkipFull) -and (Test-Path $fullExistingConfig)) {
+    $fullConfigBackup = Get-Content -Path $fullExistingConfig -Raw -Encoding UTF8
+}
+
 Write-Host "==> Cleaning dist output folders..."
 if (Test-Path $liteDir) { Remove-Item $liteDir -Recurse -Force }
 if ((-not $SkipFull) -and (Test-Path $fullDir)) { Remove-Item $fullDir -Recurse -Force }
@@ -81,6 +92,7 @@ if (-not $SkipFull) {
     $runtimeDst = Join-Path $fullDir "runtime"
     Copy-TreeClean -Source (Join-Path $runtimeSrc "llama") -Destination (Join-Path $runtimeDst "llama")
     Copy-TreeClean -Source (Join-Path $runtimeSrc "models\llm") -Destination (Join-Path $runtimeDst "models\llm")
+    Copy-TreeClean -Source (Join-Path $runtimeSrc "models\tts\kokoro-int8-multi-lang-v1_1") -Destination (Join-Path $runtimeDst "models\tts\kokoro-int8-multi-lang-v1_1")
     Copy-TreeClean -Source (Join-Path $runtimeSrc "models\tts\supertonic-3-tts-int8") -Destination (Join-Path $runtimeDst "models\tts\supertonic-3-tts-int8")
     Copy-TreeClean -Source (Join-Path $runtimeSrc "models\ocr") -Destination (Join-Path $runtimeDst "models\ocr")
 
@@ -89,6 +101,7 @@ if (-not $SkipFull) {
         "config.example.json",
         "runtime\llama\llama-server.exe",
         "runtime\models\llm\Hy-MT3-1.8B-Q4_K_M.gguf",
+        "runtime\models\tts\kokoro-int8-multi-lang-v1_1\model.int8.onnx",
         "runtime\models\tts\supertonic-3-tts-int8\tts.json",
         "runtime\models\ocr\PP-OCRv6_rec_small.onnx"
     )
@@ -98,6 +111,15 @@ if (-not $SkipFull) {
             throw "Missing required file in full package: $fullPath"
         }
     }
+}
+
+if ($null -ne $liteConfigBackup) {
+    Set-Content -Path $liteExistingConfig -Value $liteConfigBackup -Encoding UTF8 -NoNewline
+    Write-Host "==> Preserved existing config.json in lite package."
+}
+if ((-not $SkipFull) -and ($null -ne $fullConfigBackup)) {
+    Set-Content -Path $fullExistingConfig -Value $fullConfigBackup -Encoding UTF8 -NoNewline
+    Write-Host "==> Preserved existing config.json in full package."
 }
 
 Write-Host ""

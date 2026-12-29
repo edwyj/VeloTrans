@@ -208,7 +208,7 @@ public partial class App : Wpf.Application
         _theme.StartSystemTracking();
 
         _engine = new LlamaServerManager(_config);
-        _tts = new SupertonicTtsEngine(_config);
+        _tts = new MultilingualTtsEngine(_config);
         _ocr = new CompositeOcrEngine(_config);
         _window = new TranslateWindow(_engine, pinned: _config.Ui.AlwaysOnTop, tts: _tts);
         _window.AttachTheme(_theme);
@@ -339,7 +339,7 @@ public partial class App : Wpf.Application
             }
 
             ScreenshotSelectionResult selection = overlay.Result;
-            _window.ShowForOcrPending(selection.AnchorDipX, selection.AnchorDipY, selection.WorkArea);
+            _window.ShowForOcrPending(selection.AnchorDipX, selection.AnchorDipY, selection.WorkArea, selection.PhysicalAnchor);
 
             string text = await Task.Run(() => _ocr!.RecognizeAsync(selection.PngBytes)).ConfigureAwait(true);
             if (_exiting)
@@ -349,11 +349,11 @@ public partial class App : Wpf.Application
 
             if (!string.IsNullOrWhiteSpace(text))
             {
-                _window.ShowForSelection(text, selection.AnchorDipX, selection.AnchorDipY, selection.WorkArea);
+                _window.CompleteOcr(text, selection.AnchorDipX, selection.AnchorDipY, selection.WorkArea, selection.PhysicalAnchor);
             }
             else
             {
-                _window.ShowForInput("未识别到文字，可重试或直接输入");
+                _window.FailOcrInPlace("未识别到文字，可重试或直接输入");
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -361,7 +361,7 @@ public partial class App : Wpf.Application
             Trace.WriteLine($"[VeloTrans] 截图 OCR 失败：{ex}");
             if (!_exiting && _window is not null)
             {
-                _window.ShowForInput($"OCR 识别失败：{ex.Message}");
+                _window.FailOcrInPlace($"OCR 识别失败：{ex.Message}");
             }
         }
         finally
@@ -439,7 +439,12 @@ public partial class App : Wpf.Application
 
             if (result.HasText)
             {
-                _window.ShowForSelection(result.Text!, result.Position.Cursor.X, result.Position.Cursor.Y, result.Position.WorkArea);
+                _window.ShowForSelection(
+                    result.Text!,
+                    result.Position.Cursor.X,
+                    result.Position.Cursor.Y,
+                    result.Position.WorkArea,
+                    result.Position.Physical);
             }
             else
             {

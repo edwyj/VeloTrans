@@ -180,6 +180,39 @@ public class SelectionAndPositioningTests
     }
 
     [Fact]
+    public void ClampPhysical_PortraitLeftSecondaryMonitorAt150Percent_StaysInsideBounds()
+    {
+        // 竖屏左副屏：(-1600, 0, 1600x2560)，缩放 1.5x
+        var work = new PixelRect(-1600, 0, 1600, 2560);
+        (int leftPx, int topPx) = MonitorBoundsHelper.ClampPopupPositionPhysical(
+            anchorX: -1200,
+            anchorY: 400,
+            popupWidthDip: PopupW,
+            popupHeightDip: PopupH,
+            workAreaPx: work,
+            dpiScale: 1.5);
+
+        Assert.Equal(-1200 + 18, leftPx);
+        Assert.Equal(400 + 18, topPx);
+        Assert.True(leftPx >= work.X + 12);
+        Assert.True(leftPx + (int)Math.Round(PopupW * 1.5) <= work.X + work.Width - 12);
+
+        // 右下角越界：翻转到左上方，仍完全落在负坐标副屏内。
+        (leftPx, topPx) = MonitorBoundsHelper.ClampPopupPositionPhysical(
+            anchorX: -40,
+            anchorY: 2520,
+            popupWidthDip: PopupW,
+            popupHeightDip: PopupH,
+            workAreaPx: work,
+            dpiScale: 1.5);
+
+        Assert.True(leftPx >= work.X + 12);
+        Assert.True(topPx >= work.Y + 12);
+        Assert.True(leftPx + (int)Math.Round(PopupW * 1.5) <= work.X + work.Width - 12);
+        Assert.True(topPx + (int)Math.Round(PopupH * 1.5) <= work.Y + work.Height - 12);
+    }
+
+    [Fact]
     public void Clamp_ExactFit_IsNotFlipped()
     {
         // 恰好贴着右 / 下边界（含边距）：不必翻转。

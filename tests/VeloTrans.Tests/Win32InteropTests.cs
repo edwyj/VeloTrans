@@ -200,7 +200,15 @@ public class Win32InteropTests
     // ------------------------------------------------------------ GPU
 
     [Fact]
-    public void GetGpuStatus_DoesNotThrow_AndFieldsAreConsistent()
+    public void GpuProbeStructs_HaveExactNativeSizes()
+    {
+        Assert.Equal(40, Marshal.SizeOf<NvmlDxgiGpuMonitor.NvmlMemoryV2>());
+        Assert.Equal(24, Marshal.SizeOf<NvmlDxgiGpuMonitor.NvmlMemoryV1>());
+        Assert.Equal(32, Marshal.SizeOf<NvmlDxgiGpuMonitor.DXGI_QUERY_VIDEO_MEMORY_INFO>());
+    }
+
+    [Fact]
+    public void GetGpuStatus_DoesNotThrow_AndReportsNvidiaNvmlWhenPresent()
     {
         IGpuMonitor monitor = new NvmlDxgiGpuMonitor();
         GpuStatus status = monitor.GetGpuStatus();
@@ -217,11 +225,29 @@ public class Win32InteropTests
         }
         else
         {
-            // 没有显卡 / 驱动的机器上才允许不可用，且必须带原因。
             Assert.Equal("None", status.ProviderName);
             Assert.False(string.IsNullOrEmpty(status.Error));
             Assert.Equal(0, status.FreeVramMb);
             Assert.Equal(0, status.TotalVramMb);
         }
+
+        if (File.Exists(Path.Combine(Environment.SystemDirectory, "nvml.dll")))
+        {
+            Assert.True(status.IsAvailable, $"存在 nvml.dll 时应探测成功，实际错误：{status.Error}");
+            Assert.Equal("NVIDIA NVML", status.ProviderName);
+            Assert.True(status.TotalVramMb > 1000, $"总显存异常：{status.TotalVramMb} MB");
+            Assert.True(status.FreeVramMb > 0, $"空闲显存异常：{status.FreeVramMb} MB");
+        }
+    }
+
+    [Fact]
+    public void TryQueryDxgi_SucceedsOnHardwareMachine()
+    {
+        GpuStatus? dxgi = NvmlDxgiGpuMonitor.TryQueryDxgi(out string error);
+        Assert.True(dxgi is not null, $"DXGI 返回 null，error={error}");
+        Assert.True(dxgi!.IsAvailable, $"DXGI 探测失败：{error}");
+        Assert.Equal("DXGI", dxgi.ProviderName);
+        Assert.True(dxgi.TotalVramMb > 0, $"DXGI 总显存异常：{dxgi.TotalVramMb} MB");
+        Assert.InRange(dxgi.FreeVramMb, 0, dxgi.TotalVramMb);
     }
 }

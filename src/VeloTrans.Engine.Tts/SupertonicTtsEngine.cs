@@ -1,8 +1,6 @@
 using System.Collections;
 using System.Diagnostics;
 using System.Threading.Channels;
-using NAudio.CoreAudioApi;
-using NAudio.Wave;
 using SherpaOnnx;
 using VeloTrans.Core;
 using VeloTrans.Core.Configuration;
@@ -37,16 +35,14 @@ public sealed class SupertonicTtsEngine : ITtsEngine
     private const int NumThreads = 4;
     private const string Provider = "cpu";
 
-    /// <summary>去噪步数：模型默认值，越小越快、越大越稳。</summary>
-    private const int NumSteps = 5;
+    /// <summary>去噪步数：调升至 8 以改善音质与自然度（仍保持 CPU 实时）。</summary>
+    private const int NumSteps = 8;
 
     /// <summary>管道里最多积压的句数（一句在播、一句已写入、一句在合成）。</summary>
     private const int PipelineCapacity = 3;
 
     /// <summary>播放缓冲里剩余不足该时长就读取下一句，保持衔接不断音。</summary>
     private static readonly TimeSpan BufferRefillThreshold = TimeSpan.FromMilliseconds(400);
-
-    private static readonly TimeSpan DrainPollInterval = TimeSpan.FromMilliseconds(10);
 
     private static readonly string[] RequiredFiles =
     [
@@ -60,6 +56,7 @@ public sealed class SupertonicTtsEngine : ITtsEngine
     ];
 
     private readonly AppConfig _config;
+    private readonly Func<string> _modelDirSelector;
     private readonly TimeSpan _idleCheckInterval;
 
     // _gate 保护以下字段；_nativeSync 串行化对已加载模型的「合成 / 释放」，保证不会在合成途中释放模型。
@@ -69,7 +66,7 @@ public sealed class SupertonicTtsEngine : ITtsEngine
     private OfflineTts? _tts;
     private string? _loadedModelDir;
     private CancellationTokenSource? _current;
-    private PlaybackSession? _playback;
+    private AudioPlaybackSession? _playback;
     private readonly CancellationTokenSource _idleCts = new();
     private Task? _idleLoop;
     private long _lastUsedTicks;
@@ -78,9 +75,10 @@ public sealed class SupertonicTtsEngine : ITtsEngine
     /// <summary>朗读开始 / 结束（任意原因，包括被新的朗读打断）。可能在后台线程触发。</summary>
     public event Action<bool>? SpeakingChanged;
 
-    public SupertonicTtsEngine(AppConfig config, TimeSpan? idleCheckInterval = null)
+    public SupertonicTtsEngine(AppConfig config, TimeSpan? idleCheckInterval = null, Func<string>? modelDirSelector = null)
     {
         _config = config ?? throw new ArgumentNullException(nameof(config));
+        _modelDirSelector = modelDirSelector ?? (() => _config.Tts.ModelDir);
         _idleCheckInterval = idleCheckInterval ?? TimeSpan.FromSeconds(1);
         if (_idleCheckInterval <= TimeSpan.Zero)
         {
@@ -225,7 +223,7 @@ public sealed class SupertonicTtsEngine : ITtsEngine
 
         // 1. 取消上一次朗读的合成，并摘下它的播放会话。
         CancellationTokenSource cts = new();
-        PlaybackSession? previous;
+        AudioPlaybackSession? previous;
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
@@ -277,7 +275,7 @@ public sealed class SupertonicTtsEngine : ITtsEngine
             FullMode = BoundedChannelFullMode.Wait,
         });
 
-        PlaybackSession session = new(BufferRefillThreshold);
+        AudioPlaybackSession session = new(BufferRefillThreshold);
         bool abandoned;
         lock (_gate)
         {
@@ -355,7 +353,7 @@ public sealed class SupertonicTtsEngine : ITtsEngine
     /// <summary>仅停止播放并取消合成（调用方的 cancellationToken 触发时用）。</summary>
     private void InterruptPlaybackOnly(CancellationTokenSource target)
     {
-        PlaybackSession? playback;
+        AudioPlaybackSession? playback;
         lock (_gate)
         {
             if (!ReferenceEquals(_current, target))
@@ -377,7 +375,7 @@ public sealed class SupertonicTtsEngine : ITtsEngine
     /// <summary>朗读收尾：本次仍是当前朗读时清理状态、停止播放设备，并通知朗读结束。</summary>
     private async Task FinishAsync(CancellationTokenSource cts)
     {
-        PlaybackSession? playback;
+        AudioPlaybackSession? playback;
         bool stillSpeaking;
         lock (_gate)
         {
@@ -434,7 +432,7 @@ public sealed class SupertonicTtsEngine : ITtsEngine
     public async Task StopAsync(CancellationToken cancellationToken = default)
     {
         CancellationTokenSource? current;
-        PlaybackSession? playback;
+        AudioPlaybackSession? playback;
         lock (_gate)
         {
             current = _current;
@@ -536,7 +534,7 @@ public sealed class SupertonicTtsEngine : ITtsEngine
     /// </summary>
     private async Task<(OfflineTts Tts, object NativeSync)> GetOrCreateAsync(CancellationToken ct)
     {
-        string modelDir = _config.Tts.ModelDir?.Trim() ?? string.Empty;
+        string modelDir = _modelDirSelector()?.Trim() ?? string.Empty;
         if (modelDir.Length == 0)
         {
             throw new InvalidOperationException("未配置 TTS 模型目录（tts.ModelDir）。");
@@ -559,12 +557,14 @@ public sealed class SupertonicTtsEngine : ITtsEngine
                 ObjectDisposedException.ThrowIf(_disposed, this);
                 if (_tts is not null && string.Equals(_loadedModelDir, resolved, StringComparison.OrdinalIgnoreCase))
                 {
+                    Touch();
                     return (_tts, _nativeSync);
                 }
 
                 stale = _tts;
                 _tts = null;
                 _loadedModelDir = null;
+                Touch();
                 _idleLoop ??= Task.Run(IdleLoopAsync);
             }
 
@@ -584,6 +584,7 @@ public sealed class SupertonicTtsEngine : ITtsEngine
                 {
                     _tts = created;
                     _loadedModelDir = resolved;
+                    Touch();
                     return (created, _nativeSync);
                 }
             }
@@ -674,150 +675,6 @@ public sealed class SupertonicTtsEngine : ITtsEngine
             _tts = null;
             _loadedModelDir = null;
             return tts;
-        }
-    }
-
-    // ------------------------------------------------------------------ 播放会话
-
-    /// <summary>
-    /// 一段朗读专用的播放会话：WASAPI 共享模式 + 内存缓冲。所有成员线程安全；
-    /// 停止之后 <see cref="Add"/> 变为空操作，保证打断后不会再出声。
-    /// </summary>
-    private sealed class PlaybackSession : IAsyncDisposable
-    {
-        private readonly TimeSpan _refillThreshold;
-        private readonly object _sync = new();
-        private WasapiOut? _out;
-        private BufferedWaveProvider? _buffer;
-        private bool _stopped;
-
-        public PlaybackSession(TimeSpan refillThreshold) => _refillThreshold = refillThreshold;
-
-        /// <summary>首次收到音频时才打开设备；之后的采样率必须一致（同一模型）。</summary>
-        public void EnsureDevice(int sampleRate)
-        {
-            lock (_sync)
-            {
-                if (_stopped || _buffer is not null)
-                {
-                    return;
-                }
-
-                var format = WaveFormat.CreateIeeeFloatWaveFormat(sampleRate, 1);
-                var buffer = new BufferedWaveProvider(format)
-                {
-                    BufferDuration = TimeSpan.FromSeconds(30),
-                    DiscardOnBufferOverflow = true,
-                    ReadFully = true, // 缓冲见底时输出静音而不是让渲染线程退出，后续句子可无缝续上
-                };
-
-                WasapiOut? device = null;
-                try
-                {
-                    device = new WasapiOut(AudioClientShareMode.Shared, true, 30);
-                    device.Init(buffer);
-                    device.Play();
-                }
-                catch (Exception ex)
-                {
-                    device?.Dispose();
-                    throw new TtsPlaybackException($"无法打开音频设备：{ex.Message}", ex);
-                }
-
-                _buffer = buffer;
-                _out = device;
-            }
-        }
-
-        public void Add(TtsAudioClip clip)
-        {
-            lock (_sync)
-            {
-                if (_stopped || _buffer is null)
-                {
-                    return;
-                }
-
-                byte[] bytes = new byte[clip.Samples.Length * sizeof(float)];
-                Buffer.BlockCopy(clip.Samples, 0, bytes, 0, bytes.Length);
-                _buffer.AddSamples(bytes, 0, bytes.Length);
-            }
-        }
-
-        /// <summary>等待缓冲里的余量低于补充阈值（下一句可以写入了）。</summary>
-        public async Task WaitUntilBelowAsync(CancellationToken ct)
-        {
-            while (BufferedDuration() > _refillThreshold)
-            {
-                await Task.Delay(DrainPollInterval, ct).ConfigureAwait(false);
-            }
-        }
-
-        /// <summary>等待全部样本播放完。</summary>
-        public async Task WaitUntilDrainedAsync(CancellationToken ct)
-        {
-            while (BufferedDuration() > TimeSpan.Zero)
-            {
-                await Task.Delay(DrainPollInterval, ct).ConfigureAwait(false);
-            }
-        }
-
-        private TimeSpan BufferedDuration()
-        {
-            lock (_sync)
-            {
-                if (_stopped)
-                {
-                    return TimeSpan.Zero;
-                }
-
-                return _buffer?.BufferedDuration ?? TimeSpan.Zero;
-            }
-        }
-
-        public async ValueTask DisposeAsync()
-        {
-            WasapiOut? device;
-            lock (_sync)
-            {
-                if (_stopped)
-                {
-                    return;
-                }
-
-                _stopped = true;
-                device = _out;
-                _out = null;
-                _buffer?.ClearBuffer();
-                _buffer = null;
-            }
-
-            if (device is not null)
-            {
-                // Stop 会等待渲染线程退出，放到线程池，避免在调用方线程上同步阻塞。
-                await Task.Run(() => DisposeDevice(device)).ConfigureAwait(false);
-            }
-        }
-
-        private static void DisposeDevice(WasapiOut device)
-        {
-            try
-            {
-                device.Stop();
-            }
-            catch (Exception ex)
-            {
-                Trace.WriteLine($"[VeloTrans] 停止音频播放异常（忽略）：{ex.Message}");
-            }
-
-            try
-            {
-                device.Dispose();
-            }
-            catch (Exception ex)
-            {
-                Trace.WriteLine($"[VeloTrans] 释放音频设备异常（忽略）：{ex.Message}");
-            }
         }
     }
 }

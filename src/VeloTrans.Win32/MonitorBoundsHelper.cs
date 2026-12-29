@@ -9,8 +9,11 @@ public readonly record struct WorkAreaDip(double Left, double Top, double Width,
 /// <summary>光标位置，单位 DIP。</summary>
 public readonly record struct CursorPointDip(double X, double Y);
 
-/// <summary>光标所在显示器及其工作区。</summary>
-public sealed record CursorWorkArea(CursorPointDip Cursor, WorkAreaDip WorkArea);
+/// <summary>某显示器工作区与锚点（物理像素），以及该显示器 DPI 缩放比（dpi / 96）。</summary>
+public sealed record PhysicalMonitorArea(int AnchorX, int AnchorY, PixelRect WorkArea, double DpiScale);
+
+/// <summary>光标所在显示器及其工作区（保留 DIP 字段兼容旧调用，并附带精确物理像素信息）。</summary>
+public sealed record CursorWorkArea(CursorPointDip Cursor, WorkAreaDip WorkArea, PhysicalMonitorArea? Physical = null);
 
 /// <summary>
 /// 光标位置与显示器工作区查询，以及浮窗在光标旁的防越界定位（纯函数）。
@@ -37,8 +40,27 @@ public static class MonitorBoundsHelper
         return GetWorkAreaForPixel(pixel.X, pixel.Y);
     }
 
-    /// <summary>取指定物理像素点所在显示器的锚点与工作区（DIP）。</summary>
+    /// <summary>取指定物理像素点所在显示器的锚点与工作区（DIP + 物理像素）。</summary>
     public static CursorWorkArea GetWorkAreaForPixel(int pixelX, int pixelY)
+    {
+        PhysicalMonitorArea physical = GetPhysicalWorkAreaForPixel(pixelX, pixelY);
+        double invScale = 1.0 / physical.DpiScale;
+
+        // rc.left + (pt - rc.left) * invScale：保留既有 DIP 契约兼容旧测试。
+        return new CursorWorkArea(
+            new CursorPointDip(
+                physical.WorkArea.X + (pixelX - physical.WorkArea.X) * invScale,
+                physical.WorkArea.Y + (pixelY - physical.WorkArea.Y) * invScale),
+            new WorkAreaDip(
+                physical.WorkArea.X,
+                physical.WorkArea.Y,
+                physical.WorkArea.Width * invScale,
+                physical.WorkArea.Height * invScale),
+            physical);
+    }
+
+    /// <summary>取指定物理像素点所在显示器的精确物理像素工作区与 DPI 缩放比（dpi / 96）。</summary>
+    public static PhysicalMonitorArea GetPhysicalWorkAreaForPixel(int pixelX, int pixelY)
     {
         var pixel = new Native.POINT { X = pixelX, Y = pixelY };
         nint monitor = Native.MonitorFromPoint(pixel, MONITOR_DEFAULTTONEAREST);
@@ -48,18 +70,42 @@ public static class MonitorBoundsHelper
             throw new Win32Exception(Marshal.GetLastWin32Error(), "GetMonitorInfo 失败");
         }
 
-        double scale = BaseDpi / GetMonitorDpi(monitor);
+        double dpiScale = GetMonitorDpi(monitor) / BaseDpi;
+        var workArea = new PixelRect(
+            info.rcWork.left,
+            info.rcWork.top,
+            info.rcWork.right - info.rcWork.left,
+            info.rcWork.bottom - info.rcWork.top);
+        return new PhysicalMonitorArea(pixelX, pixelY, workArea, dpiScale);
+    }
 
-        // rc.left + (pt - rc.left) * scale：工作区原点不变，宽高按 DPI 缩放。
-        return new CursorWorkArea(
-            new CursorPointDip(
-                info.rcWork.left + (pixel.X - info.rcWork.left) * scale,
-                info.rcWork.top + (pixel.Y - info.rcWork.top) * scale),
-            new WorkAreaDip(
-                info.rcWork.left,
-                info.rcWork.top,
-                (info.rcWork.right - info.rcWork.left) * scale,
-                (info.rcWork.bottom - info.rcWork.top) * scale));
+    /// <summary>
+    /// 在物理像素坐标系下计算浮窗左上角（支持异构 DPI 多屏与负坐标副屏）：
+    /// 按目标显示器 <paramref name="dpiScale"/> 换算浮窗宽高、偏移与边距，并钳制在 <paramref name="workAreaPx"/> 内。
+    /// </summary>
+    public static (int LeftPx, int TopPx) ClampPopupPositionPhysical(
+        int anchorX,
+        int anchorY,
+        double popupWidthDip,
+        double popupHeightDip,
+        PixelRect workAreaPx,
+        double dpiScale,
+        double offsetDip = 12,
+        double marginDip = 8)
+    {
+        double scale = dpiScale > 0 && double.IsFinite(dpiScale) ? dpiScale : 1.0;
+        (double x, double y) = ClampPopupPosition(
+            anchorX,
+            anchorY,
+            popupWidthDip * scale,
+            popupHeightDip * scale,
+            workAreaPx.X,
+            workAreaPx.Y,
+            workAreaPx.Width,
+            workAreaPx.Height,
+            offsetDip * scale,
+            marginDip * scale);
+        return ((int)Math.Round(x), (int)Math.Round(y));
     }
 
     private static uint GetMonitorDpi(nint monitor)

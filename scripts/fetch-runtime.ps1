@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    下载 VeloTrans 所需的开源离线模型（TTS: Supertonic 3 int8, OCR: PP-OCRv6 多语言）。
+    下载 VeloTrans 所需的开源离线模型（TTS: Kokoro v1.1 int8 中/英 + Supertonic 3 int8 日文, OCR: PP-OCRv6 多语言）。
 .PARAMETER Only
     all | tts | ocr（默认 all）。
 .PARAMETER Force
@@ -39,6 +39,38 @@ function Download-File {
 }
 
 if ($Only -in @("all", "tts")) {
+    # 1. Kokoro v1.1 int8（中 / 英原生多音色）
+    $kokoroTargetDir = Join-Path $ModelsRoot "tts\kokoro-int8-multi-lang-v1_1"
+    $kokoroArchive = Join-Path $ModelsRoot "tts\kokoro-int8-multi-lang-v1_1.tar.bz2"
+    $kokoroUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_1.tar.bz2"
+    $kokoroMarker = Join-Path $kokoroTargetDir "model.int8.onnx"
+
+    if (-not (Test-Path $kokoroMarker) -or $Force) {
+        Download-File -Url $kokoroUrl -DestPath $kokoroArchive
+        New-Item -ItemType Directory -Force -Path $kokoroTargetDir | Out-Null
+        $tempExtract = Join-Path $ModelsRoot "tts\_extract_kokoro_tmp"
+        if (Test-Path $tempExtract) { Remove-Item $tempExtract -Recurse -Force }
+        New-Item -ItemType Directory -Force -Path $tempExtract | Out-Null
+
+        Write-Host "[Extract] $kokoroArchive"
+        & tar.exe -xjf $kokoroArchive -C $tempExtract
+        if ($LASTEXITCODE -ne 0) { throw "tar.exe extraction failed ($LASTEXITCODE)" }
+
+        $inner = Get-ChildItem $tempExtract -Directory | Select-Object -First 1
+        $sourceRoot = if ($inner) { $inner.FullName } else { $tempExtract }
+        Get-ChildItem $sourceRoot -Force | ForEach-Object {
+            Copy-Item $_.FullName -Destination $kokoroTargetDir -Recurse -Force
+        }
+        Remove-Item $tempExtract -Recurse -Force
+        Remove-Item $kokoroArchive -Force -ErrorAction SilentlyContinue
+    } else {
+        Write-Host "[Skip] Kokoro TTS already extracted at $kokoroTargetDir"
+    }
+
+    Write-Host "--- Kokoro TTS Files ---"
+    Get-ChildItem $kokoroTargetDir -File | Select-Object Name, Length | Format-Table -AutoSize
+
+    # 2. Supertonic 3 int8（日文专用，因 Supertonic 3 不含中文）
     $ttsTargetDir = Join-Path $ModelsRoot "tts\supertonic-3-tts-int8"
     $ttsArchive = Join-Path $ModelsRoot "tts\sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2"
     $ttsUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2"
@@ -63,10 +95,10 @@ if ($Only -in @("all", "tts")) {
         Remove-Item $tempExtract -Recurse -Force
         Remove-Item $ttsArchive -Force -ErrorAction SilentlyContinue
     } else {
-        Write-Host "[Skip] TTS already extracted at $ttsTargetDir"
+        Write-Host "[Skip] Supertonic 3 TTS already extracted at $ttsTargetDir"
     }
 
-    Write-Host "--- TTS Files ---"
+    Write-Host "--- Supertonic 3 TTS Files ---"
     Get-ChildItem $ttsTargetDir -File | Select-Object Name, Length | Format-Table -AutoSize
 }
 

@@ -109,21 +109,10 @@ public class SupertonicTtsEngineTests
 
         try
         {
-            (Language Lang, string Text)[] cases =
-            [
-                (Language.Chinese, "今天天气很好。"),
-                (Language.English, "Hello, world!"),
-                (Language.Japanese, "今日はいい天気ですね。"),
-            ];
-
-            foreach ((Language lang, string text) in cases)
-            {
-                TtsAudioClip clip = await engine.SynthesizeToSamplesAsync(text, lang);
-                Assert.True(clip.SampleRate > 0, $"{lang}: invalid sample rate {clip.SampleRate}");
-                Assert.True(clip.Samples.Length > 1000, $"{lang}: too few samples {clip.Samples.Length}");
-                float peak = clip.Samples.Max(Math.Abs);
-                Assert.True(peak > 0.01f, $"{lang}: audio appears silent (peak={peak})");
-            }
+            TtsAudioClip jaClip = await engine.SynthesizeToSamplesAsync("今日はいい天気ですね。", Language.Japanese);
+            Assert.True(jaClip.SampleRate > 0);
+            Assert.True(jaClip.Samples.Length > 1000);
+            Assert.True(jaClip.Samples.Max(Math.Abs) > 0.01f);
 
             Assert.True(engine.IsLoaded);
 
@@ -137,5 +126,87 @@ public class SupertonicTtsEngineTests
             Assert.True(ReferenceEquals(completed, disposeTask), "DisposeAsync timed out (possible IdleLoopAsync deadlock).");
             await disposeTask;
         }
+    }
+}
+
+public class MultilingualTtsEngineTests
+{
+    private static string? FindModelDir(string relativeSubPath, string markerFile)
+    {
+        DirectoryInfo? dir = new(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            string candidate = Path.Combine(dir.FullName, "runtime", "models", "tts", relativeSubPath);
+            if (File.Exists(Path.Combine(candidate, markerFile)))
+            {
+                return candidate;
+            }
+
+            dir = dir.Parent;
+        }
+
+        return null;
+    }
+
+    [Fact]
+    public async Task MultilingualTtsEngine_RoutesZhEnToKokoroAndJaToSupertonic()
+    {
+        string? kokoroDir = FindModelDir("kokoro-int8-multi-lang-v1_1", "model.int8.onnx");
+        string? supertonicDir = FindModelDir("supertonic-3-tts-int8", "tts.json");
+        Assert.NotNull(kokoroDir);
+        Assert.NotNull(supertonicDir);
+
+        AppConfig config = AppConfig.CreateDefault();
+        config.Tts.Engine = MultilingualTtsEngine.AutoEngine;
+        config.Tts.ModelDir = kokoroDir!;
+        config.Tts.JapaneseModelDir = supertonicDir!;
+        config.Tts.SpeakerId = 0;
+
+        var engine = new MultilingualTtsEngine(config, TimeSpan.FromSeconds(1));
+        try
+        {
+            TtsAudioClip zh = await engine.SynthesizeToSamplesAsync("今天天气很好，欢迎使用离线翻译。", Language.Auto);
+            Assert.Equal(24000, zh.SampleRate);
+            Assert.True(zh.Samples.Length > 1000);
+            Assert.True(zh.Samples.Max(Math.Abs) > 0.01f);
+            Assert.True(engine.IsKokoroLoaded);
+            Assert.False(engine.IsSupertonicLoaded);
+
+            TtsAudioClip en = await engine.SynthesizeToSamplesAsync("Hello, world! This is VeloTrans.", Language.English);
+            Assert.Equal(24000, en.SampleRate);
+            Assert.True(en.Samples.Length > 1000);
+            Assert.True(en.Samples.Max(Math.Abs) > 0.01f);
+
+            TtsAudioClip ja = await engine.SynthesizeToSamplesAsync("今日はいい天気ですね。", Language.Japanese);
+            Assert.Equal(44100, ja.SampleRate);
+            Assert.True(ja.Samples.Length > 1000);
+            Assert.True(ja.Samples.Max(Math.Abs) > 0.01f);
+            Assert.True(engine.IsSupertonicLoaded);
+
+            await engine.ReleaseAsync();
+            Assert.False(engine.IsKokoroLoaded);
+            Assert.False(engine.IsSupertonicLoaded);
+        }
+        finally
+        {
+            Task disposeTask = engine.DisposeAsync().AsTask();
+            Task completed = await Task.WhenAny(disposeTask, Task.Delay(3000));
+            Assert.True(ReferenceEquals(completed, disposeTask), "MultilingualTtsEngine.DisposeAsync timed out.");
+            await disposeTask;
+        }
+    }
+
+    [Fact]
+    public void KokoroModelDir_LegacySupertonicPath_FallsBackToSiblingKokoro()
+    {
+        string? supertonicDir = FindModelDir("supertonic-3-tts-int8", "tts.json");
+        string? kokoroDir = FindModelDir("kokoro-int8-multi-lang-v1_1", "model.int8.onnx");
+        Assert.NotNull(supertonicDir);
+        Assert.NotNull(kokoroDir);
+
+        AppConfig config = AppConfig.CreateDefault();
+        config.Tts.ModelDir = supertonicDir!;
+        string effective = KokoroTtsEngine.ResolveEffectiveModelDir(config);
+        Assert.Equal(Path.GetFullPath(kokoroDir!), Path.GetFullPath(effective));
     }
 }

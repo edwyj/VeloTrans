@@ -51,6 +51,8 @@ public static class ScreenCaptureHelper
     private const uint DIB_RGB_COLORS = 0;
     private const uint BI_RGB = 0;
 
+    private const uint SWP_NOSIZE = 0x0001;
+    private const uint SWP_NOZORDER = 0x0004;
     private const uint SWP_NOACTIVATE = 0x0010;
     private const uint SWP_SHOWWINDOW = 0x0040;
     private static readonly nint HWND_TOPMOST = new(-1);
@@ -246,6 +248,30 @@ public static class ScreenCaptureHelper
         return Native.SetWindowPos(hwnd, HWND_TOPMOST, bounds.X, bounds.Y, bounds.Width, bounds.Height, flags);
     }
 
+    /// <summary>仅移动窗口左上角到指定物理像素位置（不改变尺寸与 Z 序，不触发激活）。</summary>
+    public static bool SetWindowPhysicalPosition(nint hwnd, int x, int y)
+    {
+        if (hwnd == 0)
+        {
+            return false;
+        }
+
+        return Native.SetWindowPos(hwnd, 0, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+
+    /// <summary>获取窗口当前物理像素外框。</summary>
+    public static bool TryGetWindowPhysicalRect(nint hwnd, out PixelRect rect)
+    {
+        rect = default;
+        if (hwnd == 0 || !Native.GetWindowRect(hwnd, out Native.RECT r))
+        {
+            return false;
+        }
+
+        rect = new PixelRect(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top);
+        return true;
+    }
+
     private static class Native
     {
         [StructLayout(LayoutKind.Sequential)]
@@ -308,10 +334,23 @@ public static class ScreenCaptureHelper
             nint hdc, nint hbm, uint start, uint cLines,
             [Out] byte[] lpvBits, ref BITMAPINFO lpbmi, uint usage);
 
+        [StructLayout(LayoutKind.Sequential)]
+        public struct RECT
+        {
+            public int Left;
+            public int Top;
+            public int Right;
+            public int Bottom;
+        }
+
         [DllImport("user32.dll", SetLastError = true, ExactSpelling = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool SetWindowPos(
             nint hWnd, nint hWndInsertAfter,
             int X, int Y, int cx, int cy, uint uFlags);
+
+        [DllImport("user32.dll", SetLastError = true, ExactSpelling = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool GetWindowRect(nint hWnd, out RECT lpRect);
     }
 }

@@ -220,12 +220,14 @@ public sealed class RapidOcrEngine : IOcrEngine
                 ObjectDisposedException.ThrowIf(_disposed, this);
                 if (_ocr is not null && string.Equals(_loadedModelDir, resolved, StringComparison.OrdinalIgnoreCase))
                 {
+                    Touch();
                     return (_ocr, _nativeSync);
                 }
 
                 stale = _ocr;
                 _ocr = null;
                 _loadedModelDir = null;
+                Touch();
                 _idleLoop ??= Task.Run(IdleLoopAsync);
             }
 
@@ -241,6 +243,7 @@ public sealed class RapidOcrEngine : IOcrEngine
                 {
                     _ocr = created;
                     _loadedModelDir = resolved;
+                    Touch();
                     return (created, _nativeSync);
                 }
             }

@@ -47,9 +47,18 @@ public sealed class LlmConfig
 /// <summary>离线 TTS 配置。</summary>
 public sealed class TtsConfig
 {
-    public string Engine { get; set; } = "Supertonic3";
-    public string ModelDir { get; set; } = "runtime/models/tts/supertonic-3-tts-int8";
+    /// <summary>路由策略：Auto（中/英走 Kokoro，日文走 Supertonic3）/ Kokoro / Supertonic3。</summary>
+    public string Engine { get; set; } = "Auto";
+
+    /// <summary>主 TTS 模型目录（默认 Kokoro v1.1 int8，原生中/英）。</summary>
+    public string ModelDir { get; set; } = "runtime/models/tts/kokoro-int8-multi-lang-v1_1";
+
+    /// <summary>日文专用 TTS 模型目录（Supertonic 3 int8）。</summary>
+    public string JapaneseModelDir { get; set; } = "runtime/models/tts/supertonic-3-tts-int8";
+
+    /// <summary>音色 ID；0 表示按语种自动选择原生音色。</summary>
     public int SpeakerId { get; set; } = 0;
+
     public double Speed { get; set; } = 1.0;
     public int IdleTimeoutSeconds { get; set; } = 300;
 }

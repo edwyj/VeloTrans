@@ -5,12 +5,13 @@ using WpfInput = System.Windows.Input;
 
 namespace VeloTrans.App;
 
-/// <summary>截图框选完成后的结果：PNG 字节流 + 浮窗弹出锚点与工作区（DIP）。</summary>
+/// <summary>截图框选完成后的结果：PNG 字节流 + 浮窗弹出锚点与工作区（DIP + 精确物理像素）。</summary>
 public sealed record ScreenshotSelectionResult(
     byte[] PngBytes,
     double AnchorDipX,
     double AnchorDipY,
-    WorkAreaDip WorkArea);
+    WorkAreaDip WorkArea,
+    PhysicalMonitorArea PhysicalAnchor);
 
 /// <summary>
 /// 全虚拟桌面冻结截图覆层：
@@ -136,8 +137,10 @@ public partial class ScreenshotOverlayWindow : Wpf.Window
         int anchorPxX = physical.X + physical.Width;
         int anchorPxY = physical.Y + physical.Height;
         CursorWorkArea monitor = MonitorBoundsHelper.GetWorkAreaForPixel(anchorPxX, anchorPxY);
+        PhysicalMonitorArea physicalAnchor = monitor.Physical
+            ?? MonitorBoundsHelper.GetPhysicalWorkAreaForPixel(anchorPxX, anchorPxY);
 
-        Result = new ScreenshotSelectionResult(png, monitor.Cursor.X, monitor.Cursor.Y, monitor.WorkArea);
+        Result = new ScreenshotSelectionResult(png, monitor.Cursor.X, monitor.Cursor.Y, monitor.WorkArea, physicalAnchor);
         DialogResult = true;
         Close();
     }
