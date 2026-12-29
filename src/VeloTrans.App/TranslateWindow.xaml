@@ -325,7 +325,7 @@
                     <Button x:Name="SpeakSourceButton" Content="朗读" Style="{StaticResource TextButton}"
                             ToolTip="朗读原文（再次点击停止）" Click="SpeakSourceButton_Click" />
                     <Button x:Name="MergeLinesButton" Content="合并换行" Style="{StaticResource TextButton}"
-                            ToolTip="敬请期待" Click="PlaceholderButton_Click" />
+                            ToolTip="合并换行 / 恢复原换行" Click="MergeLinesButton_Click" />
                 </StackPanel>
                 <TextBlock x:Name="HintText" HorizontalAlignment="Right" VerticalAlignment="Center"
                            FontSize="11" Foreground="{DynamicResource GpuBrush}" Text="" />

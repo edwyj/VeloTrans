@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Windows.Threading;
 using VeloTrans.App.Translation;
+using VeloTrans.Engine.Ocr;
 using VeloTrans.Win32;
 using VeloTrans.Core;
 using VeloTrans.Core.Engines;
@@ -65,6 +66,9 @@ public partial class TranslateWindow : Wpf.Window
     private enum SpeakSide { None, Source, Output }
     private SpeakSide _speakSide;
     private int _speakGeneration;
+
+    private string? _rawBeforeMerge;
+    private bool _applyingMerge;
 
     private EngineStatusSnapshot _engineStatus = EngineStatusSnapshot.Initial;
     private TranslateSessionState? _sessionState;
@@ -209,6 +213,7 @@ public partial class TranslateWindow : Wpf.Window
 
         // 上一条还在流式输出或朗读时：先停掉，再填入新原文。
         StopSpeaking();
+        ResetMergeState();
         _session.Cancel();
         OutputTextBox.Clear();
         SourceTextBox.Text = text; // TextChanged → 会话启动防抖
@@ -218,6 +223,34 @@ public partial class TranslateWindow : Wpf.Window
 
         ShowCore(hint: null, isError: false, brushKey: null);
         _session.RetranslateNow();
+    }
+
+    /// <summary>截图 OCR 正在识别时先在选区附近弹出卡片，给予即时视觉反馈。</summary>
+    public void ShowForOcrPending(double anchorX, double anchorY, WorkAreaDip workArea)
+    {
+        if (_detached)
+        {
+            return;
+        }
+
+        double width = ActualWidth > 0 ? ActualWidth : Width;
+        double height = MeasurePopupHeight(width);
+        (double left, double top) = MonitorBoundsHelper.ClampPopupPosition(
+            anchorX, anchorY, width, height,
+            workArea.Left, workArea.Top, workArea.Width, workArea.Height);
+
+        StopSpeaking();
+        ResetMergeState();
+        _session.Cancel();
+        SourceTextBox.Clear();
+        OutputTextBox.Clear();
+        WindowStartupLocation = Wpf.WindowStartupLocation.Manual;
+        Left = left;
+        Top = top;
+
+        ShowCore(hint: "正在识别图片文字…", isError: false, brushKey: WarnBrush);
+        TranslateStatusText.Text = "OCR 识别中…";
+        TranslateStatusText.Foreground = BrushOf(WarnBrush);
     }
 
     /// <summary>浮窗显示后的高度：按固定宽度测量内容（SizeToContent=Height，此时窗口可能尚未显示）。</summary>
@@ -384,6 +417,11 @@ public partial class TranslateWindow : Wpf.Window
     {
         if (_ready)
         {
+            if (!_applyingMerge)
+            {
+                ResetMergeState();
+            }
+
             // 300ms 防抖与请求抢占都在 TranslateSession 内完成。
             _session.SetText(SourceTextBox.Text);
         }
@@ -552,7 +590,57 @@ public partial class TranslateWindow : Wpf.Window
         }
     }
 
-    private void PlaceholderButton_Click(object sender, Wpf.RoutedEventArgs e) => ShowHint("敬请期待", isError: false);
+    private void MergeLinesButton_Click(object sender, Wpf.RoutedEventArgs e)
+    {
+        if (_rawBeforeMerge is not null)
+        {
+            string original = _rawBeforeMerge;
+            ResetMergeState();
+            ApplySourceTextProgrammatically(original);
+            ShowHint("已恢复原换行", isError: false);
+            _session.RetranslateNow();
+            return;
+        }
+
+        string current = SourceTextBox.Text;
+        if (string.IsNullOrWhiteSpace(current))
+        {
+            ShowHint("没有可合并的内容", isError: true);
+            return;
+        }
+
+        string merged = TextLineMerger.MergePlainText(current);
+        if (string.Equals(merged, current, StringComparison.Ordinal))
+        {
+            ShowHint("无需合并换行", isError: false, brushKey: MutedBrush);
+            return;
+        }
+
+        _rawBeforeMerge = current;
+        MergeLinesButton.Content = "恢复换行";
+        ApplySourceTextProgrammatically(merged);
+        ShowHint("已合并换行", isError: false);
+        _session.RetranslateNow();
+    }
+
+    private void ApplySourceTextProgrammatically(string text)
+    {
+        _applyingMerge = true;
+        try
+        {
+            SourceTextBox.Text = text;
+        }
+        finally
+        {
+            _applyingMerge = false;
+        }
+    }
+
+    private void ResetMergeState()
+    {
+        _rawBeforeMerge = null;
+        MergeLinesButton.Content = "合并换行";
+    }
 
     private void ShowHint(string text, bool isError, string? brushKey = null)
     {

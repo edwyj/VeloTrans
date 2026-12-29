@@ -1,0 +1,77 @@
+<windows:Window x:Class="VeloTrans.App.ScreenshotOverlayWindow"
+                xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                xmlns:windows="clr-namespace:System.Windows;assembly=PresentationFramework"
+                Title="VeloTrans Screenshot"
+                WindowStyle="None"
+                ResizeMode="NoResize"
+                ShowInTaskbar="False"
+                Topmost="True"
+                AllowsTransparency="False"
+                Cursor="Cross"
+                Background="Black"
+                SnapsToDevicePixels="True"
+                UseLayoutRounding="True"
+                MouseLeftButtonDown="Root_MouseLeftButtonDown"
+                MouseMove="Root_MouseMove"
+                MouseLeftButtonUp="Root_MouseLeftButtonUp"
+                MouseRightButtonUp="Root_MouseRightButtonUp"
+                KeyDown="Root_KeyDown">
+    <Grid x:Name="RootGrid" ClipToBounds="True">
+        <!-- 冻结的桌面背景图 -->
+        <Image x:Name="ScreenImage" Stretch="Fill" SnapsToDevicePixels="True" />
+
+        <!-- 半透明暗幕（通过 CombinedGeometry Exclude 挖空选区） -->
+        <Path Fill="#7A000000" IsHitTestVisible="False">
+            <Path.Data>
+                <CombinedGeometry GeometryCombineMode="Exclude">
+                    <CombinedGeometry.Geometry1>
+                        <RectangleGeometry x:Name="FullMaskRect" />
+                    </CombinedGeometry.Geometry1>
+                    <CombinedGeometry.Geometry2>
+                        <RectangleGeometry x:Name="CutoutRect" />
+                    </CombinedGeometry.Geometry2>
+                </CombinedGeometry>
+            </Path.Data>
+        </Path>
+
+        <Canvas IsHitTestVisible="False">
+            <!-- 选区边框 -->
+            <Border x:Name="SelectionBorder"
+                    Visibility="Collapsed"
+                    BorderBrush="#FF5B8DEF"
+                    BorderThickness="2"
+                    Background="Transparent" />
+
+            <!-- 实时物理像素尺寸角标 -->
+            <Border x:Name="SizeBadge"
+                    Visibility="Collapsed"
+                    Background="#D91E232B"
+                    BorderBrush="#40FFFFFF"
+                    BorderThickness="1"
+                    CornerRadius="4"
+                    Padding="7,2">
+                <TextBlock x:Name="SizeBadgeText"
+                           Foreground="White"
+                           FontFamily="Segoe UI, Microsoft YaHei UI"
+                           FontSize="11.5" />
+            </Border>
+        </Canvas>
+
+        <!-- 顶部居中操作提示 -->
+        <Border HorizontalAlignment="Center"
+                VerticalAlignment="Top"
+                Margin="0,18,0,0"
+                Background="#D91E232B"
+                BorderBrush="#40FFFFFF"
+                BorderThickness="1"
+                CornerRadius="6"
+                Padding="12,5"
+                IsHitTestVisible="False">
+            <TextBlock Text="拖拽框选识别区域 · Esc / 右键取消"
+                       Foreground="White"
+                       FontFamily="Segoe UI, Microsoft YaHei UI"
+                       FontSize="12" />
+        </Border>
+    </Grid>
+</windows:Window>

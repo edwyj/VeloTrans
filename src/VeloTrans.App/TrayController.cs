@@ -23,6 +23,7 @@ internal sealed class TrayController : IDisposable
     private readonly WpfControls.MenuItem _cpuModeItem;
     private readonly WpfControls.MenuItem _openItem;
     private readonly WpfControls.MenuItem _selectionItem;
+    private readonly WpfControls.MenuItem _ocrItem;
     private nint _iconHandle;
     private bool _disposed;
     // 右键菜单弹出前借它拿到前台权限的 1×1 全透明宿主窗（首次右键时才创建）。
@@ -33,6 +34,9 @@ internal sealed class TrayController : IDisposable
 
     /// <summary>请求执行划词翻译（与划词热键相同的动作）。</summary>
     public event Action? SelectionRequested;
+
+    /// <summary>请求执行截图 OCR 翻译（与截图热键相同的动作）。</summary>
+    public event Action? ScreenshotOcrRequested;
 
     /// <summary>请求打开设置窗。</summary>
     public event Action? SettingsRequested;
@@ -45,11 +49,13 @@ internal sealed class TrayController : IDisposable
 
     /// <param name="inputPopupHotkey">输入弹窗热键文本（菜单提示；空则不显示）。</param>
     /// <param name="selectionHotkey">划词翻译热键文本（菜单提示；空则不显示）。</param>
+    /// <param name="screenshotOcrHotkey">截图 OCR 热键文本（菜单提示；空则不显示）。</param>
     public TrayController(
         Wpf.Window placementTarget,
         DeviceMode currentMode,
         string? inputPopupHotkey = null,
-        string? selectionHotkey = null)
+        string? selectionHotkey = null,
+        string? screenshotOcrHotkey = null)
     {
         _placementTarget = placementTarget ?? throw new ArgumentNullException(nameof(placementTarget));
 
@@ -70,7 +76,10 @@ internal sealed class TrayController : IDisposable
 
         _selectionItem = new WpfControls.MenuItem { Header = "划词翻译" };
         _selectionItem.Click += (_, _) => SelectionRequested?.Invoke();
-        UpdateHotkeyHints(inputPopupHotkey, selectionHotkey);
+
+        _ocrItem = new WpfControls.MenuItem { Header = "截图 OCR 翻译" };
+        _ocrItem.Click += (_, _) => ScreenshotOcrRequested?.Invoke();
+        UpdateHotkeyHints(inputPopupHotkey, selectionHotkey, screenshotOcrHotkey);
 
         WpfControls.MenuItem settingsItem = new() { Header = "设置…" };
         settingsItem.Click += (_, _) => SettingsRequested?.Invoke();
@@ -89,6 +98,7 @@ internal sealed class TrayController : IDisposable
             {
                 _openItem,
                 _selectionItem,
+                _ocrItem,
                 deviceModeItem,
                 releaseItem,
                 new WpfControls.Separator(),
@@ -117,10 +127,14 @@ internal sealed class TrayController : IDisposable
     }
 
     /// <summary>同步托盘菜单里热键提示（设置窗保存后调用）。空字符串表示该热键已禁用，不显示提示。</summary>
-    public void UpdateHotkeyHints(string? inputPopupHotkey, string? selectionHotkey)
+    public void UpdateHotkeyHints(
+        string? inputPopupHotkey,
+        string? selectionHotkey,
+        string? screenshotOcrHotkey = null)
     {
         _openItem.InputGestureText = inputPopupHotkey?.Trim() ?? string.Empty;
         _selectionItem.InputGestureText = selectionHotkey?.Trim() ?? string.Empty;
+        _ocrItem.InputGestureText = screenshotOcrHotkey?.Trim() ?? string.Empty;
     }
 
     /// <summary>温和提示（如热键冲突）；不阻塞调用方。</summary>

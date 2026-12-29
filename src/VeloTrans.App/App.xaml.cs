@@ -3,6 +3,7 @@ using VeloTrans.Core;
 using VeloTrans.Core.Configuration;
 using VeloTrans.Core.Engines;
 using VeloTrans.Engine.Llm;
+using VeloTrans.Engine.Ocr;
 using VeloTrans.Engine.Tts;
 using VeloTrans.Win32;
 using Wpf = System.Windows;
@@ -32,6 +33,7 @@ public partial class App : Wpf.Application
     private AppConfig _config = AppConfig.CreateDefault();
     private ILlmEngine? _engine;
     private ITtsEngine? _tts;
+    private IOcrEngine? _ocr;
     private GlobalHotkeyManager? _hotkeys;
     private HotkeyBinder? _hotkeyBinder;
     private TrayController? _tray;
@@ -40,6 +42,7 @@ public partial class App : Wpf.Application
     private ThemeManager? _theme;
     private bool _exiting;
     private int _selectionBusy;
+    private int _ocrBusy;
 
     protected override void OnStartup(Wpf.StartupEventArgs e)
     {
@@ -136,7 +139,24 @@ public partial class App : Wpf.Application
             Trace.WriteLine($"[VeloTrans] 浮窗收尾异常（忽略）：{ex.Message}");
         }
 
-        // 4. 释放 TTS 模型并结束 llama-server.exe 子进程、归还显存
+        // 4. 释放 OCR / TTS 模型并结束 llama-server.exe 子进程、归还显存
+        if (_ocr is not null)
+        {
+            try
+            {
+                if (!_ocr.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(3)))
+                {
+                    Trace.WriteLine("[VeloTrans] 等待 OCR 引擎释放超时（忽略）。");
+                }
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine($"[VeloTrans] OCR 引擎释放异常（忽略）：{ex.Message}");
+            }
+
+            _ocr = null;
+        }
+
         if (_tts is not null)
         {
             try
@@ -189,6 +209,7 @@ public partial class App : Wpf.Application
 
         _engine = new LlamaServerManager(_config);
         _tts = new SupertonicTtsEngine(_config);
+        _ocr = new CompositeOcrEngine(_config);
         _window = new TranslateWindow(_engine, pinned: _config.Ui.AlwaysOnTop, tts: _tts);
         _window.AttachTheme(_theme);
         _window.SettingsRequested += OpenSettings;
@@ -197,9 +218,11 @@ public partial class App : Wpf.Application
             _window,
             _config.Llm.DeviceMode,
             HotkeyRules.Normalize(_config.Hotkeys.InputPopup),
-            HotkeyRules.Normalize(_config.Hotkeys.SelectionTranslate));
+            HotkeyRules.Normalize(_config.Hotkeys.SelectionTranslate),
+            HotkeyRules.Normalize(_config.Hotkeys.ScreenshotOcr));
         _tray.OpenWindowRequested += ShowWindow;
         _tray.SelectionRequested += CaptureSelection;
+        _tray.ScreenshotOcrRequested += InvokeScreenshotOcr;
         _tray.SettingsRequested += OpenSettings;
         _tray.DeviceModeRequested += OnDeviceModeRequested;
         _tray.ReleaseRequested += OnReleaseRequested;
@@ -282,7 +305,70 @@ public partial class App : Wpf.Application
     }
 
     private void InvokeScreenshotOcr()
-        => _tray?.ShowBalloon("VeloTrans", "截图 OCR 将在后续版本提供");
+    {
+        if (_exiting || Interlocked.Exchange(ref _ocrBusy, 1) != 0)
+        {
+            return;
+        }
+
+        RunSafely(CaptureAndRecognizeAsync(), "截图 OCR");
+    }
+
+    private async Task CaptureAndRecognizeAsync()
+    {
+        try
+        {
+            if (_window is { IsVisible: true })
+            {
+                _window.HideCard();
+                // 给 DWM 一帧时间把浮窗从合成桌面移除，避免截进自己。
+                await Task.Delay(60).ConfigureAwait(true);
+            }
+
+            if (_exiting || _window is null)
+            {
+                return;
+            }
+
+            VirtualScreenCapture capture = ScreenCaptureHelper.CaptureVirtualScreen();
+            var overlay = new ScreenshotOverlayWindow(capture);
+            bool? confirmed = overlay.ShowDialog();
+            if (confirmed != true || overlay.Result is null || _exiting)
+            {
+                return;
+            }
+
+            ScreenshotSelectionResult selection = overlay.Result;
+            _window.ShowForOcrPending(selection.AnchorDipX, selection.AnchorDipY, selection.WorkArea);
+
+            string text = await Task.Run(() => _ocr!.RecognizeAsync(selection.PngBytes)).ConfigureAwait(true);
+            if (_exiting)
+            {
+                return;
+            }
+
+            if (!string.IsNullOrWhiteSpace(text))
+            {
+                _window.ShowForSelection(text, selection.AnchorDipX, selection.AnchorDipY, selection.WorkArea);
+            }
+            else
+            {
+                _window.ShowForInput("未识别到文字，可重试或直接输入");
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Trace.WriteLine($"[VeloTrans] 截图 OCR 失败：{ex}");
+            if (!_exiting && _window is not null)
+            {
+                _window.ShowForInput($"OCR 识别失败：{ex.Message}");
+            }
+        }
+        finally
+        {
+            Volatile.Write(ref _ocrBusy, 0);
+        }
+    }
 
     private string? HotkeyTextOf(string id)
         => id switch
@@ -391,7 +477,8 @@ public partial class App : Wpf.Application
         RunSafely(
             Task.WhenAll(
                 _engine!.ReleaseAsync(),
-                _tts?.ReleaseAsync() ?? Task.CompletedTask),
+                _tts?.ReleaseAsync() ?? Task.CompletedTask,
+                _ocr?.ReleaseAsync() ?? Task.CompletedTask),
             "释放显存 / 模型");
     }
 
@@ -512,7 +599,10 @@ public partial class App : Wpf.Application
             warnings.Add(new SettingsError(string.Empty, $"设置已保存，但开机自启未能生效：{ex.Message}"));
         }
 
-        _tray?.UpdateHotkeyHints(_config.Hotkeys.InputPopup, _config.Hotkeys.SelectionTranslate);
+        _tray?.UpdateHotkeyHints(
+            _config.Hotkeys.InputPopup,
+            _config.Hotkeys.SelectionTranslate,
+            _config.Hotkeys.ScreenshotOcr);
 
         if (deviceChanged && !_exiting)
         {

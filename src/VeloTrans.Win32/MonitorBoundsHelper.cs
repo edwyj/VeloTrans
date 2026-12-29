@@ -34,6 +34,13 @@ public static class MonitorBoundsHelper
             throw new Win32Exception(Marshal.GetLastWin32Error(), "GetCursorPos 失败");
         }
 
+        return GetWorkAreaForPixel(pixel.X, pixel.Y);
+    }
+
+    /// <summary>取指定物理像素点所在显示器的锚点与工作区（DIP）。</summary>
+    public static CursorWorkArea GetWorkAreaForPixel(int pixelX, int pixelY)
+    {
+        var pixel = new Native.POINT { X = pixelX, Y = pixelY };
         nint monitor = Native.MonitorFromPoint(pixel, MONITOR_DEFAULTTONEAREST);
         var info = new Native.MONITORINFO { cbSize = MONITORINFO_SIZE };
         if (monitor == 0 || !Native.GetMonitorInfoW(monitor, ref info))
