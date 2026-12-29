@@ -35,4 +35,15 @@
 
     <!-- 文本选区 -->
     <SolidColorBrush x:Key="SelectionBrush" Color="#FFB5D3F2" />
+
+    <!-- Win11 原生 Acrylic 叠加与现代交互态 -->
+    <SolidColorBrush x:Key="AcrylicOverlayBrush" Color="#C4F6F8FC" />
+    <SolidColorBrush x:Key="AcrylicFieldBrush" Color="#CCFFFFFF" />
+    <SolidColorBrush x:Key="AcrylicOutputBrush" Color="#99EDF1F7" />
+    <SolidColorBrush x:Key="AcrylicBorderBrush" Color="#26000000" />
+    <SolidColorBrush x:Key="ActiveChipBrush" Color="#242563B8" />
+    <SolidColorBrush x:Key="SuccessChipBrush" Color="#2418864A" />
+    <SolidColorBrush x:Key="ScrollThumbBrush" Color="#38000000" />
+    <SolidColorBrush x:Key="ScrollThumbHoverBrush" Color="#66000000" />
+    <SolidColorBrush x:Key="PlaceholderBrush" Color="#FF8D95A2" />
 </ResourceDictionary>

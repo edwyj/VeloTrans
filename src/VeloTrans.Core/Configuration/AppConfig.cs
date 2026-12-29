@@ -79,6 +79,15 @@ public sealed class UiConfig
     public string Theme { get; set; } = "System";
     public bool StartWithWindows { get; set; } = false;
     public bool AlwaysOnTop { get; set; } = false;
+
+    /// <summary>翻译弹窗宽度（DIP，钳制在 380~860）。</summary>
+    public double PopupWidth { get; set; } = 480;
+
+    /// <summary>译文区域最大高度（DIP，钳制在 140~540）。</summary>
+    public double PopupOutputMaxHeight { get; set; } = 280;
+
+    /// <summary>划词 / OCR 弹窗是否默认折叠原文区。</summary>
+    public bool CollapseSource { get; set; } = false;
 }
 
 /// <summary>应用根配置，字段与仓库根目录 config.example.json 一一对应。</summary>

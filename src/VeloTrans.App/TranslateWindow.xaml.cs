@@ -1,11 +1,13 @@
 using System.Diagnostics;
 using System.Text;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using VeloTrans.App.Translation;
+using VeloTrans.Core;
+using VeloTrans.Core.Detection;
+using VeloTrans.Core.Engines;
 using VeloTrans.Engine.Ocr;
 using VeloTrans.Win32;
-using VeloTrans.Core;
-using VeloTrans.Core.Engines;
 using Wpf = System.Windows;
 using WpfControls = System.Windows.Controls;
 using WpfInput = System.Windows.Input;
@@ -38,22 +40,31 @@ internal sealed record LanguageOption(Language Value)
 }
 
 /// <summary>
-/// 极简单卡片翻译浮窗。常驻隐藏，呼出时只做显示与聚焦（首次呼出前已预热）。
-/// 翻译逻辑全部在 <see cref="TranslateSession"/>，本类只负责界面、焦点与显隐。
+/// Win11 原生 Acrylic 毛玻璃单卡片翻译浮窗。常驻隐藏，呼出时零闪烁定位与轻柔入场。
+/// 翻译逻辑全部在 <see cref="TranslateSession"/>，本类只负责界面、焦点、材质与显隐。
 /// </summary>
 public partial class TranslateWindow : Wpf.Window
 {
+    public const double MinPopupWidth = 380;
+    public const double MaxPopupWidth = 860;
+    public const double MinOutputMaxHeight = 140;
+    public const double MaxOutputMaxHeight = 540;
+
     private static readonly TimeSpan HideDelay = TimeSpan.FromMilliseconds(140);
     private static readonly TimeSpan HintDuration = TimeSpan.FromMilliseconds(1400);
+    private static readonly TimeSpan CopyFlashDuration = TimeSpan.FromMilliseconds(1200);
     private static readonly TimeSpan FocusPollInterval = TimeSpan.FromMilliseconds(16);
-    private const int FocusPollMaxTicks = 25; // 约 400ms：等待 Alt 等修饰键抬起再聚焦输入框
+    private const int FocusPollMaxTicks = 25; // 约 400ms：等待修饰键抬起再聚焦输入框
 
-    // 代码里直接设置的画刷一律按资源键取（应用级主题色板），不缓存实例，主题切换后自然更新。
     private const string MutedBrush = "MutedBrush";
+    private const string AccentBrush = "AccentBrush";
     private const string GpuBrush = "GpuBrush";
     private const string CpuBrush = "CpuBrush";
     private const string WarnBrush = "WarnBrush";
     private const string ErrorBrush = "ErrorBrush";
+    private const string ChipBrush = "ChipBrush";
+    private const string ActiveChipBrush = "ActiveChipBrush";
+    private const string SuccessChipBrush = "SuccessChipBrush";
 
     private readonly ILlmEngine _engine;
     private readonly ITtsEngine? _tts;
@@ -61,6 +72,8 @@ public partial class TranslateWindow : Wpf.Window
     private readonly DispatcherTimer _hideTimer;
     private readonly DispatcherTimer _focusTimer;
     private readonly DispatcherTimer _hintTimer;
+    private readonly DispatcherTimer _copySourceFlashTimer;
+    private readonly DispatcherTimer _copyOutputFlashTimer;
     private readonly StringBuilder _pendingOutput = new();
 
     private enum SpeakSide { None, Source, Output }
@@ -70,6 +83,11 @@ public partial class TranslateWindow : Wpf.Window
     private string? _rawBeforeMerge;
     private bool _applyingMerge;
     private bool _ocrPendingActive;
+    private bool _suppressLanguageChange;
+
+    private bool _preferCollapseSource;
+    private bool _sourceCollapsedNow;
+    private bool _acrylicEnabled;
 
     private EngineStatusSnapshot _engineStatus = EngineStatusSnapshot.Initial;
     private TranslateSessionState? _sessionState;
@@ -84,7 +102,13 @@ public partial class TranslateWindow : Wpf.Window
     private ThemeManager? _theme;
     private string? _hintBrushKey;
 
-    public TranslateWindow(ILlmEngine engine, bool pinned = false, ITtsEngine? tts = null)
+    public TranslateWindow(
+        ILlmEngine engine,
+        bool pinned = false,
+        ITtsEngine? tts = null,
+        double initialWidth = 480,
+        double initialOutputMaxHeight = 280,
+        bool collapseSource = false)
     {
         _engine = engine ?? throw new ArgumentNullException(nameof(engine));
         _tts = tts;
@@ -92,17 +116,27 @@ public partial class TranslateWindow : Wpf.Window
 
         InitializeComponent();
 
+        Width = ClampWidth(initialWidth);
+        OutputTextBox.MaxHeight = ClampOutputMaxHeight(initialOutputMaxHeight);
+        _preferCollapseSource = collapseSource;
+
         SourceBox.ItemsSource = LanguageOption.All;
         TargetBox.ItemsSource = LanguageOption.All;
         SourceBox.SelectedIndex = 0;
         TargetBox.SelectedIndex = 0;
         PinButton.IsChecked = pinned;
         UpdatePinGlyph();
+        UpdateSourceCollapseVisual();
+        UpdateSourceHelpers();
+        UpdateOutputVisibility();
 
         _hideTimer = new DispatcherTimer(HideDelay, DispatcherPriority.Background, OnHideTimerTick, Dispatcher);
         _focusTimer = new DispatcherTimer(FocusPollInterval, DispatcherPriority.Input, OnFocusTimerTick, Dispatcher);
         _hintTimer = new DispatcherTimer(HintDuration, DispatcherPriority.Background, OnHintTimerTick, Dispatcher);
+        _copySourceFlashTimer = new DispatcherTimer(CopyFlashDuration, DispatcherPriority.Background, OnCopySourceFlashTick, Dispatcher);
+        _copyOutputFlashTimer = new DispatcherTimer(CopyFlashDuration, DispatcherPriority.Background, OnCopyOutputFlashTick, Dispatcher);
 
+        SourceInitialized += OnSourceInitialized;
         Activated += OnWindowActivated;
         Deactivated += OnWindowDeactivated;
         PreviewKeyDown += OnWindowPreviewKeyDown;
@@ -120,13 +154,19 @@ public partial class TranslateWindow : Wpf.Window
     /// <summary>请求打开设置窗（顶栏齿轮按钮）。</summary>
     public event Action? SettingsRequested;
 
+    /// <summary>用户拖拽调整弹窗宽度 / 译文最大高度后触发。</summary>
+    public event Action<double, double>? SizePreferenceChanged;
+
+    /// <summary>用户切换「折叠 / 展开原文区」偏好后触发。</summary>
+    public event Action<bool>? CollapseSourceChanged;
+
     /// <summary>是否置顶。置顶时不因失焦隐藏。</summary>
     public bool IsPinned => PinButton.IsChecked == true;
 
     /// <summary>从外部设置置顶状态（设置窗保存后调用）；触发与手动点击相同的状态处理。</summary>
     public void SetPinned(bool pinned) => PinButton.IsChecked = pinned;
 
-    /// <summary>跟随主题管理器：主题切换后重新着色代码里直接设置的前景色。可重复调用。</summary>
+    /// <summary>跟随主题管理器：主题切换后重新着色代码里直接设置的前景色与 DWM 深浅色亚克力。</summary>
     public void AttachTheme(ThemeManager theme)
     {
         if (ReferenceEquals(_theme, theme))
@@ -141,6 +181,49 @@ public partial class TranslateWindow : Wpf.Window
 
         _theme = theme;
         theme.ThemeChanged += OnThemeChanged;
+        ApplyBackdropBrushes();
+    }
+
+    private void OnSourceInitialized(object? sender, EventArgs e)
+    {
+        nint hwnd = new Wpf.Interop.WindowInteropHelper(this).Handle;
+        if (Wpf.Interop.HwndSource.FromHwnd(hwnd) is { CompositionTarget: not null } source)
+        {
+            source.CompositionTarget.BackgroundColor = WpfMedia.Colors.Transparent;
+        }
+
+        _acrylicEnabled = AppNative.TryApplyWin11Acrylic(hwnd, IsDarkTheme());
+        ApplyBackdropBrushes();
+    }
+
+    private bool IsDarkTheme() => _theme?.EffectiveTheme == AppTheme.Dark;
+
+    private void ApplyBackdropBrushes()
+    {
+        if (_detached)
+        {
+            return;
+        }
+
+        nint hwnd = new Wpf.Interop.WindowInteropHelper(this).Handle;
+        if (hwnd != 0)
+        {
+            AppNative.SetImmersiveDarkMode(hwnd, IsDarkTheme());
+        }
+
+        if (_acrylicEnabled)
+        {
+            RootCard.Background = BrushOf("AcrylicOverlayBrush");
+            RootCard.BorderBrush = BrushOf("AcrylicBorderBrush");
+            // Win11 DWM 原生圆角裁切最锐利，外层边框不再重复圆角避免锯齿边。
+            RootCard.CornerRadius = new Wpf.CornerRadius(0);
+        }
+        else
+        {
+            RootCard.Background = BrushOf("CardBrush");
+            RootCard.BorderBrush = BrushOf("CardBorderBrush");
+            RootCard.CornerRadius = new Wpf.CornerRadius(12);
+        }
     }
 
     private void OnThemeChanged()
@@ -150,15 +233,19 @@ public partial class TranslateWindow : Wpf.Window
             return;
         }
 
+        ApplyBackdropBrushes();
+
         if (_hintBrushKey is not null && HintText.Text.Length > 0)
         {
             HintText.Foreground = BrushOf(_hintBrushKey);
         }
 
         ApplyEngineStatus(_engineStatus);
+        UpdateSpeakButtons();
+        UpdateMergeButtonStyle();
     }
 
-    /// <summary>预热：透明、不激活地显示一次再隐藏，让窗口句柄、视觉树与渲染在首次呼出前就绪。</summary>
+    /// <summary>预热：移到屏幕外不激活地显示一次再隐藏（兼容无 AllowsTransparency 的 Win11 Acrylic 窗口）。</summary>
     public void Prewarm()
     {
         if (_detached || IsVisible)
@@ -166,9 +253,14 @@ public partial class TranslateWindow : Wpf.Window
             return;
         }
 
+        double prevLeft = Left;
+        double prevTop = Top;
+        Wpf.WindowStartupLocation prevLoc = WindowStartupLocation;
         try
         {
-            Opacity = 0;
+            WindowStartupLocation = Wpf.WindowStartupLocation.Manual;
+            Left = -32000;
+            Top = -32000;
             ShowActivated = false;
             Show();
             UpdateLayout();
@@ -180,24 +272,35 @@ public partial class TranslateWindow : Wpf.Window
         }
         finally
         {
-            Opacity = 1;
+            WindowStartupLocation = prevLoc;
+            Left = prevLeft;
+            Top = prevTop;
             ShowActivated = true;
         }
     }
 
-    /// <summary>呼出：显示窗口、激活，并把焦点交给原文输入框（全选，直接打字即可覆盖）。窗口居中或回到手动拖动过的位置。</summary>
-    public void ShowForInput() => ShowCore(hint: null, isError: false, brushKey: null);
+    /// <summary>呼出：显示窗口、激活，并把焦点交给原文输入框（全选，直接打字即可覆盖）。输入模式下临时展开原文区。</summary>
+    public void ShowForInput()
+    {
+        _sourceCollapsedNow = false;
+        UpdateSourceCollapseVisual();
+        UpdateOutputVisibility();
+        ShowCore(hint: null, isError: false, brushKey: null, focusInput: true);
+    }
 
-    /// <summary>同 <see cref="ShowForInput"/>，并在提示条温和显示一条说明（如未取到选中文本）。</summary>
+    /// <summary>同 <see cref="ShowForInput()"/>，并在提示条温和显示一条说明。</summary>
     public void ShowForInput(string hint)
     {
         ArgumentNullException.ThrowIfNull(hint);
-        ShowCore(hint, isError: false, brushKey: MutedBrush);
+        _sourceCollapsedNow = false;
+        UpdateSourceCollapseVisual();
+        UpdateOutputVisibility();
+        ShowCore(hint, isError: false, brushKey: MutedBrush, focusInput: true);
     }
 
     /// <summary>
-    /// 划词翻译：填入取到的选中文本，把浮窗放到光标旁（不越出工作区，放不下时翻到另一侧或钳制到边界），
-    /// 立即开始翻译（跳过防抖）。不影响「居中或记住手动拖动位置」的输入弹窗定位。
+    /// 划词翻译：填入取到的选中文本，把浮窗放到光标旁，立即开始翻译（跳过防抖）。
+    /// 遵循用户的「默认折叠原文」偏好。
     /// </summary>
     public void ShowForSelection(
         string text,
@@ -212,11 +315,14 @@ public partial class TranslateWindow : Wpf.Window
         }
 
         _ocrPendingActive = false;
+        _sourceCollapsedNow = _preferCollapseSource;
         StopSpeaking();
         ResetMergeState();
         _session.Cancel();
         OutputTextBox.Clear();
-        SourceTextBox.Text = text; // TextChanged → 会话启动防抖
+        SourceTextBox.Text = text;
+        UpdateSourceCollapseVisual();
+        UpdateOutputVisibility(forceVisible: true);
 
         ShowAtAnchor(anchorX, anchorY, workArea, physical, hint: null, isError: false, brushKey: null);
         _session.RetranslateNow();
@@ -235,11 +341,14 @@ public partial class TranslateWindow : Wpf.Window
         }
 
         _ocrPendingActive = true;
+        _sourceCollapsedNow = _preferCollapseSource;
         StopSpeaking();
         ResetMergeState();
         _session.Cancel();
         SourceTextBox.Clear();
         OutputTextBox.Clear();
+        UpdateSourceCollapseVisual();
+        UpdateOutputVisibility(forceVisible: true);
 
         ShowAtAnchor(anchorX, anchorY, workArea, physical, hint: "正在识别图片文字…", isError: false, brushKey: WarnBrush);
         TranslateStatusText.Text = "OCR 识别中…";
@@ -264,7 +373,6 @@ public partial class TranslateWindow : Wpf.Window
 
         if (!_ocrPendingActive)
         {
-            // 用户在识别过程中主动关闭 / 取消了卡片，不打扰用户。
             return;
         }
 
@@ -282,6 +390,8 @@ public partial class TranslateWindow : Wpf.Window
         HintText.Text = string.Empty;
         _hintTimer.Stop();
         SourceTextBox.Text = text;
+        UpdateSourceCollapseVisual();
+        UpdateOutputVisibility(forceVisible: true);
         _session.RetranslateNow();
 
         if (physical is not null)
@@ -336,13 +446,12 @@ public partial class TranslateWindow : Wpf.Window
                 physical.WorkArea,
                 physical.DpiScale);
 
-            // 先按当前窗口 DPI 写入估算 Left/Top，避免 Show() 首帧在错误屏幕闪烁；随后用 SetWindowPos 精确落位。
             Wpf.DpiScale currentDpi = WpfMedia.VisualTreeHelper.GetDpi(this);
             WindowStartupLocation = Wpf.WindowStartupLocation.Manual;
             Left = leftPx / (currentDpi.DpiScaleX > 0 ? currentDpi.DpiScaleX : 1.0);
             Top = topPx / (currentDpi.DpiScaleY > 0 ? currentDpi.DpiScaleY : 1.0);
 
-            ShowCore(hint, isError, brushKey, restoreSavedPosition: false);
+            ShowCore(hint, isError, brushKey, restoreSavedPosition: false, focusInput: !_sourceCollapsedNow);
 
             nint hwnd = new Wpf.Interop.WindowInteropHelper(this).Handle;
             ScreenCaptureHelper.SetWindowPhysicalPosition(hwnd, leftPx, topPx);
@@ -368,7 +477,7 @@ public partial class TranslateWindow : Wpf.Window
         WindowStartupLocation = Wpf.WindowStartupLocation.Manual;
         Left = left;
         Top = top;
-        ShowCore(hint, isError, brushKey, restoreSavedPosition: false);
+        ShowCore(hint, isError, brushKey, restoreSavedPosition: false, focusInput: !_sourceCollapsedNow);
     }
 
     private void NudgeInsideBottomIfOverflow(PhysicalMonitorArea physical)
@@ -397,7 +506,6 @@ public partial class TranslateWindow : Wpf.Window
         }
     }
 
-    /// <summary>浮窗显示后的高度：按固定宽度测量内容（SizeToContent=Height，此时窗口可能尚未显示）。</summary>
     private double MeasurePopupHeight(double width)
     {
         try
@@ -413,17 +521,23 @@ public partial class TranslateWindow : Wpf.Window
             Trace.WriteLine($"[VeloTrans] 浮窗高度测量失败（忽略）：{ex.Message}");
         }
 
-        return ActualHeight > 0 ? ActualHeight : 320;
+        return ActualHeight > 0 ? ActualHeight : 300;
     }
 
-    private void ShowCore(string? hint, bool isError, string? brushKey, bool restoreSavedPosition = true)
+    private void ShowCore(
+        string? hint,
+        bool isError,
+        string? brushKey,
+        bool restoreSavedPosition = true,
+        bool focusInput = true)
     {
         if (_detached)
         {
             return;
         }
 
-        if (!IsVisible)
+        bool becomingVisible = !IsVisible;
+        if (becomingVisible)
         {
             try
             {
@@ -433,6 +547,7 @@ public partial class TranslateWindow : Wpf.Window
                 }
 
                 Show();
+                PlayShowAnimation();
             }
             catch (Exception ex)
             {
@@ -451,7 +566,6 @@ public partial class TranslateWindow : Wpf.Window
             WindowState = Wpf.WindowState.Normal;
         }
 
-        // 先借 Topmost 抢到前台；未置顶时稍后回落（激活期间的窗口仍位于普通窗口之上）。
         _hideTimer.Stop();
         Topmost = true;
         Activate();
@@ -461,8 +575,24 @@ public partial class TranslateWindow : Wpf.Window
         }
 
         Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(ReleaseTopmostIfNotPinned));
-        _focusTicks = 0;
-        _focusTimer.Start();
+        if (focusInput)
+        {
+            _focusTicks = 0;
+            _focusTimer.Start();
+        }
+        else
+        {
+            _focusTimer.Stop();
+        }
+    }
+
+    private void PlayShowAnimation()
+    {
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var duration = TimeSpan.FromMilliseconds(120);
+
+        RootCard.BeginAnimation(OpacityProperty, new DoubleAnimation(0.15, 1.0, duration) { EasingFunction = ease });
+        CardSlideTransform.BeginAnimation(WpfMedia.TranslateTransform.YProperty, new DoubleAnimation(6.0, 0.0, duration) { EasingFunction = ease });
     }
 
     /// <summary>隐藏窗口并取消进行中的翻译流与朗读（Esc / 关闭按钮 / 失焦）。</summary>
@@ -491,6 +621,8 @@ public partial class TranslateWindow : Wpf.Window
         _focusTimer.Stop();
         _hideTimer.Stop();
         _hintTimer.Stop();
+        _copySourceFlashTimer.Stop();
+        _copyOutputFlashTimer.Stop();
         StopSpeaking();
         _session.StateChanged -= OnSessionStateChanged;
         _session.DeltaReceived -= OnSessionDelta;
@@ -506,7 +638,6 @@ public partial class TranslateWindow : Wpf.Window
 
     private void TopBar_MouseLeftButtonDown(object sender, WpfInput.MouseButtonEventArgs e)
     {
-        // 点在语种下拉框 / 按钮上时不拖动窗口。
         if (IsWithinInteractiveControl(e.OriginalSource as Wpf.DependencyObject))
         {
             return;
@@ -521,7 +652,6 @@ public partial class TranslateWindow : Wpf.Window
         }
         catch (InvalidOperationException)
         {
-            // 鼠标左键已抬起时 DragMove 会抛此异常，忽略即可。
         }
     }
 
@@ -552,7 +682,7 @@ public partial class TranslateWindow : Wpf.Window
         }
     }
 
-    private void UpdatePinGlyph() => PinGlyph.Text = IsPinned ? "" : "";
+    private void UpdatePinGlyph() => PinGlyph.Text = IsPinned ? "\uE840" : "\uE718";
 
     private void ReleaseTopmostIfNotPinned()
     {
@@ -562,18 +692,157 @@ public partial class TranslateWindow : Wpf.Window
         }
     }
 
+    private void ToggleSourceButton_Click(object sender, Wpf.RoutedEventArgs e)
+    {
+        _sourceCollapsedNow = !_sourceCollapsedNow;
+        _preferCollapseSource = _sourceCollapsedNow;
+        UpdateSourceCollapseVisual();
+        CollapseSourceChanged?.Invoke(_preferCollapseSource);
+    }
+
+    private void CollapsedSourceBar_Click(object sender, WpfInput.MouseButtonEventArgs e)
+    {
+        _sourceCollapsedNow = false;
+        _preferCollapseSource = false;
+        UpdateSourceCollapseVisual();
+        CollapseSourceChanged?.Invoke(false);
+        SourceTextBox.Focus();
+    }
+
+    private void UpdateSourceCollapseVisual()
+    {
+        bool hasText = !string.IsNullOrEmpty(SourceTextBox.Text);
+        bool collapsed = _sourceCollapsedNow && hasText;
+
+        SourceSection.Visibility = collapsed ? Wpf.Visibility.Collapsed : Wpf.Visibility.Visible;
+        CollapsedSourceBar.Visibility = collapsed ? Wpf.Visibility.Visible : Wpf.Visibility.Collapsed;
+        CollapsedSourceText.Text = hasText ? SourceTextBox.Text.Replace("\r", " ").Replace("\n", " ").Trim() : string.Empty;
+
+        ToggleSourceButton.IsChecked = _preferCollapseSource;
+        ToggleSourceGlyph.Text = collapsed ? "\uE70D" : "\uE70E";
+        ToggleSourceButton.ToolTip = collapsed ? "展开原文区" : "折叠原文区（划词/OCR 时生效）";
+    }
+
+    private void UpdateSourceHelpers()
+    {
+        bool hasText = !string.IsNullOrEmpty(SourceTextBox.Text);
+        SourcePlaceholder.Visibility = hasText ? Wpf.Visibility.Collapsed : Wpf.Visibility.Visible;
+        ClearSourceButton.Visibility = hasText ? Wpf.Visibility.Visible : Wpf.Visibility.Collapsed;
+    }
+
+    private void UpdateOutputVisibility(bool forceVisible = false)
+    {
+        bool shouldShow = forceVisible
+            || _ocrPendingActive
+            || !string.IsNullOrWhiteSpace(SourceTextBox.Text)
+            || !string.IsNullOrEmpty(OutputTextBox.Text);
+
+        OutputSection.Visibility = shouldShow ? Wpf.Visibility.Visible : Wpf.Visibility.Collapsed;
+    }
+
+    private void SwapLanguagesButton_Click(object sender, Wpf.RoutedEventArgs e)
+    {
+        VeloTrans.Core.Language src = SelectedLanguage(SourceBox);
+        VeloTrans.Core.Language dst = SelectedLanguage(TargetBox);
+
+        if (src == VeloTrans.Core.Language.Auto && dst == VeloTrans.Core.Language.Auto)
+        {
+            ShowHint("源语种与目标语种均为自动", isError: false, brushKey: MutedBrush);
+            return;
+        }
+
+        VeloTrans.Core.Language newSrc = dst;
+        VeloTrans.Core.Language newDst = src;
+
+        // 若原为 Auto → 英文，根据当前原文检测实际语种，智能互换为 英文 → 中文（或日文）。
+        if (src == VeloTrans.Core.Language.Auto && dst != VeloTrans.Core.Language.Auto && !string.IsNullOrWhiteSpace(SourceTextBox.Text))
+        {
+            VeloTrans.Core.Language detected = LanguageDetector.Detect(SourceTextBox.Text);
+            if (detected != VeloTrans.Core.Language.Auto && detected != dst)
+            {
+                newDst = detected;
+            }
+        }
+
+        _suppressLanguageChange = true;
+        try
+        {
+            SelectLanguage(SourceBox, newSrc);
+            SelectLanguage(TargetBox, newDst);
+        }
+        finally
+        {
+            _suppressLanguageChange = false;
+        }
+
+        _session.SetLanguages(newSrc, newDst);
+    }
+
+    private static void SelectLanguage(WpfControls.ComboBox box, Language language)
+    {
+        for (int i = 0; i < LanguageOption.All.Count; i++)
+        {
+            if (LanguageOption.All[i].Value == language)
+            {
+                box.SelectedIndex = i;
+                return;
+            }
+        }
+
+        box.SelectedIndex = 0;
+    }
+
+    private void ClearSourceButton_Click(object sender, Wpf.RoutedEventArgs e)
+    {
+        StopSpeaking();
+        ResetMergeState();
+        SourceTextBox.Clear();
+        OutputTextBox.Clear();
+        UpdateOutputVisibility();
+        SourceTextBox.Focus();
+    }
+
+    private void RightResizeThumb_DragDelta(object sender, WpfPrimitives.DragDeltaEventArgs e)
+    {
+        Width = ClampWidth(Width + e.HorizontalChange);
+    }
+
+    private void CornerResizeThumb_DragDelta(object sender, WpfPrimitives.DragDeltaEventArgs e)
+    {
+        Width = ClampWidth(Width + e.HorizontalChange);
+        if (OutputSection.Visibility == Wpf.Visibility.Visible)
+        {
+            OutputTextBox.MaxHeight = ClampOutputMaxHeight(OutputTextBox.MaxHeight + e.VerticalChange);
+        }
+    }
+
+    private void ResizeThumb_DragCompleted(object sender, WpfPrimitives.DragCompletedEventArgs e)
+    {
+        SizePreferenceChanged?.Invoke(Math.Round(Width), Math.Round(OutputTextBox.MaxHeight));
+    }
+
+    private static double ClampWidth(double width)
+        => double.IsFinite(width) ? Math.Clamp(width, MinPopupWidth, MaxPopupWidth) : 480;
+
+    private static double ClampOutputMaxHeight(double height)
+        => double.IsFinite(height) ? Math.Clamp(height, MinOutputMaxHeight, MaxOutputMaxHeight) : 280;
+
     private void SourceTextBox_TextChanged(object sender, WpfControls.TextChangedEventArgs e)
     {
-        if (_ready)
+        if (!_ready)
         {
-            if (!_applyingMerge)
-            {
-                ResetMergeState();
-            }
-
-            // 300ms 防抖与请求抢占都在 TranslateSession 内完成。
-            _session.SetText(SourceTextBox.Text);
+            return;
         }
+
+        if (!_applyingMerge)
+        {
+            ResetMergeState();
+        }
+
+        UpdateSourceHelpers();
+        UpdateSourceCollapseVisual();
+        UpdateOutputVisibility();
+        _session.SetText(SourceTextBox.Text);
     }
 
     private void SourceTextBox_PreviewKeyDown(object sender, WpfInput.KeyEventArgs e)
@@ -583,7 +852,6 @@ public partial class TranslateWindow : Wpf.Window
             return;
         }
 
-        // IME 组字期间的回车（上屏候选词）交给输入法，不触发翻译。
         if (WpfInput.Keyboard.IsKeyDown(WpfInput.Key.ImeProcessed))
         {
             return;
@@ -591,7 +859,7 @@ public partial class TranslateWindow : Wpf.Window
 
         if ((WpfInput.Keyboard.Modifiers & WpfInput.ModifierKeys.Shift) != 0)
         {
-            return; // Shift+Enter 换行
+            return;
         }
 
         e.Handled = true;
@@ -609,16 +877,14 @@ public partial class TranslateWindow : Wpf.Window
 
     private void LanguageBox_SelectionChanged(object sender, WpfControls.SelectionChangedEventArgs e)
     {
-        if (_ready)
+        if (_ready && !_suppressLanguageChange)
         {
-            // 切换语种立即重译当前非空原文（跳过防抖）。
             _session.SetLanguages(SelectedLanguage(SourceBox), SelectedLanguage(TargetBox));
         }
     }
 
     private void OnLanguageDropDownClosed(object? sender, EventArgs e)
     {
-        // 下拉框打开期间不隐藏；收起后若窗口仍不在前台，重新评估。
         if (IsVisible && !IsPinned && !IsActive)
         {
             ScheduleHide();
@@ -628,9 +894,11 @@ public partial class TranslateWindow : Wpf.Window
     private static VeloTrans.Core.Language SelectedLanguage(WpfControls.ComboBox box)
         => (box.SelectedItem as LanguageOption)?.Value ?? VeloTrans.Core.Language.Auto;
 
-    private void CopySourceButton_Click(object sender, Wpf.RoutedEventArgs e) => CopyToClipboard(SourceTextBox.Text);
+    private void CopySourceButton_Click(object sender, Wpf.RoutedEventArgs e)
+        => CopyToClipboard(SourceTextBox.Text, isSource: true);
 
-    private void CopyOutputButton_Click(object sender, Wpf.RoutedEventArgs e) => CopyToClipboard(OutputTextBox.Text);
+    private void CopyOutputButton_Click(object sender, Wpf.RoutedEventArgs e)
+        => CopyToClipboard(OutputTextBox.Text, isSource: false);
 
     private void SpeakSourceButton_Click(object sender, Wpf.RoutedEventArgs e)
         => ToggleSpeak(SpeakSide.Source, SourceTextBox.Text, SelectedLanguage(SourceBox));
@@ -673,7 +941,6 @@ public partial class TranslateWindow : Wpf.Window
         }
         catch (OperationCanceledException)
         {
-            // 主动停止或被新朗读打断：正常忽略。
         }
         catch (Exception ex)
         {
@@ -716,11 +983,20 @@ public partial class TranslateWindow : Wpf.Window
 
     private void UpdateSpeakButtons()
     {
-        SpeakSourceButton.Content = _speakSide == SpeakSide.Source ? "■ 停止" : "朗读";
-        SpeakOutputButton.Content = _speakSide == SpeakSide.Output ? "■ 停止" : "朗读";
+        bool srcSpeaking = _speakSide == SpeakSide.Source;
+        SpeakSourceGlyph.Text = srcSpeaking ? "\uE71A" : "\uE767";
+        SpeakSourceLabel.Text = srcSpeaking ? "停止" : "朗读";
+        SpeakSourceButton.Background = BrushOf(srcSpeaking ? ActiveChipBrush : ChipBrush);
+        SpeakSourceButton.Foreground = BrushOf(srcSpeaking ? AccentBrush : MutedBrush);
+
+        bool outSpeaking = _speakSide == SpeakSide.Output;
+        SpeakOutputGlyph.Text = outSpeaking ? "\uE71A" : "\uE767";
+        SpeakOutputLabel.Text = outSpeaking ? "停止" : "朗读";
+        SpeakOutputButton.Background = BrushOf(outSpeaking ? ActiveChipBrush : ChipBrush);
+        SpeakOutputButton.Foreground = BrushOf(outSpeaking ? AccentBrush : MutedBrush);
     }
 
-    private void CopyToClipboard(string text)
+    private void CopyToClipboard(string text, bool isSource)
     {
         if (string.IsNullOrEmpty(text))
         {
@@ -731,12 +1007,47 @@ public partial class TranslateWindow : Wpf.Window
         try
         {
             Wpf.Clipboard.SetText(text);
-            ShowHint("已复制", isError: false);
+            if (isSource)
+            {
+                CopySourceGlyph.Text = "\uE73E";
+                CopySourceLabel.Text = "已复制";
+                CopySourceButton.Background = BrushOf(SuccessChipBrush);
+                CopySourceButton.Foreground = BrushOf(GpuBrush);
+                _copySourceFlashTimer.Stop();
+                _copySourceFlashTimer.Start();
+            }
+            else
+            {
+                CopyOutputGlyph.Text = "\uE73E";
+                CopyOutputLabel.Text = "已复制";
+                CopyOutputButton.Background = BrushOf(SuccessChipBrush);
+                CopyOutputButton.Foreground = BrushOf(GpuBrush);
+                _copyOutputFlashTimer.Stop();
+                _copyOutputFlashTimer.Start();
+            }
         }
         catch (Exception ex)
         {
             ShowHint($"复制失败：{ex.Message}", isError: true);
         }
+    }
+
+    private void OnCopySourceFlashTick(object? sender, EventArgs e)
+    {
+        _copySourceFlashTimer.Stop();
+        CopySourceGlyph.Text = "\uE8C8";
+        CopySourceLabel.Text = "复制";
+        CopySourceButton.Background = BrushOf(ChipBrush);
+        CopySourceButton.Foreground = BrushOf(MutedBrush);
+    }
+
+    private void OnCopyOutputFlashTick(object? sender, EventArgs e)
+    {
+        _copyOutputFlashTimer.Stop();
+        CopyOutputGlyph.Text = "\uE8C8";
+        CopyOutputLabel.Text = "复制译文";
+        CopyOutputButton.Background = BrushOf(ChipBrush);
+        CopyOutputButton.Foreground = BrushOf(MutedBrush);
     }
 
     private void MergeLinesButton_Click(object sender, Wpf.RoutedEventArgs e)
@@ -766,10 +1077,18 @@ public partial class TranslateWindow : Wpf.Window
         }
 
         _rawBeforeMerge = current;
-        MergeLinesButton.Content = "恢复换行";
+        UpdateMergeButtonStyle();
         ApplySourceTextProgrammatically(merged);
         ShowHint("已合并换行", isError: false);
         _session.RetranslateNow();
+    }
+
+    private void UpdateMergeButtonStyle()
+    {
+        bool merged = _rawBeforeMerge is not null;
+        MergeLinesLabel.Text = merged ? "恢复换行" : "合并换行";
+        MergeLinesButton.Background = BrushOf(merged ? ActiveChipBrush : ChipBrush);
+        MergeLinesButton.Foreground = BrushOf(merged ? AccentBrush : MutedBrush);
     }
 
     private void ApplySourceTextProgrammatically(string text)
@@ -788,7 +1107,7 @@ public partial class TranslateWindow : Wpf.Window
     private void ResetMergeState()
     {
         _rawBeforeMerge = null;
-        MergeLinesButton.Content = "合并换行";
+        UpdateMergeButtonStyle();
     }
 
     private void ShowHint(string text, bool isError, string? brushKey = null)
@@ -814,7 +1133,6 @@ public partial class TranslateWindow : Wpf.Window
 
     private void ScheduleHide()
     {
-        // 延迟判断：语种下拉等瞬时焦点变化不会把窗口误关。
         _hideTimer.Stop();
         _hideTimer.Start();
     }
@@ -829,7 +1147,7 @@ public partial class TranslateWindow : Wpf.Window
 
         if (SourceBox.IsDropDownOpen || TargetBox.IsDropDownOpen)
         {
-            return; // DropDownClosed 后会再次评估
+            return;
         }
 
         HideCard();
@@ -837,13 +1155,12 @@ public partial class TranslateWindow : Wpf.Window
 
     private void OnFocusTimerTick(object? sender, EventArgs e)
     {
-        if (_detached || !IsVisible)
+        if (_detached || !IsVisible || _sourceCollapsedNow)
         {
             _focusTimer.Stop();
             return;
         }
 
-        // Alt+Space 呼出时 Alt 往往还按着：等修饰键抬起再聚焦，避免首键被当成 Alt 组合键。
         if (AppNative.AreModifiersDown() && _focusTicks++ < FocusPollMaxTicks)
         {
             return;
@@ -862,13 +1179,12 @@ public partial class TranslateWindow : Wpf.Window
     {
         if (!_hasSavedPosition)
         {
-            // 从未拖动过：保持屏幕居中（划词翻译把它放到光标旁之后也要回到中间）。
             WindowStartupLocation = Wpf.WindowStartupLocation.CenterScreen;
             return;
         }
 
         double width = ActualWidth > 0 ? ActualWidth : Width;
-        double height = ActualHeight > 0 ? ActualHeight : 320;
+        double height = ActualHeight > 0 ? ActualHeight : 220;
         double left = Wpf.SystemParameters.VirtualScreenLeft;
         double top = Wpf.SystemParameters.VirtualScreenTop;
         double right = left + Wpf.SystemParameters.VirtualScreenWidth;
@@ -903,6 +1219,7 @@ public partial class TranslateWindow : Wpf.Window
         };
         StatusText.Text = pill.Text;
         StatusText.Foreground = BrushOf(pill.Brush);
+        StatusDot.Fill = BrushOf(pill.Brush);
         StatusPill.ToolTip = string.IsNullOrEmpty(snapshot.LastError)
             ? "翻译引擎状态"
             : $"翻译引擎状态{Environment.NewLine}{snapshot.LastError}";
@@ -931,6 +1248,7 @@ public partial class TranslateWindow : Wpf.Window
             }
 
             OutputTextBox.Clear();
+            UpdateOutputVisibility(forceVisible: true);
         }
 
         RenderTranslateStatus();
@@ -943,7 +1261,6 @@ public partial class TranslateWindow : Wpf.Window
             _pendingOutput.Append(delta);
         }
 
-        // 多个片段合并到一帧内一次追加，避免逐 token 刷新布局。
         if (Interlocked.Exchange(ref _flushScheduled, 1) != 0)
         {
             return;
@@ -977,7 +1294,11 @@ public partial class TranslateWindow : Wpf.Window
             return;
         }
 
-        // AppendText 保留用户的划选；仅在未划选时跟随滚动。
+        if (OutputSection.Visibility != Wpf.Visibility.Visible)
+        {
+            OutputSection.Visibility = Wpf.Visibility.Visible;
+        }
+
         OutputTextBox.AppendText(chunk);
         if (OutputTextBox.SelectionLength == 0)
         {
@@ -1031,7 +1352,6 @@ public partial class TranslateWindow : Wpf.Window
         TranslateStatusText.ToolTip = text;
     }
 
-    /// <summary>按资源键取主题画刷（应用级色板）。色板尚未合并时退回系统控件色，保证窗口仍可显示。</summary>
     private WpfMedia.Brush BrushOf(string key)
     {
         if (TryFindResource(key) is WpfMedia.Brush brush)

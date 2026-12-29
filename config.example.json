@@ -37,6 +37,9 @@
   "ui": {
     "theme": "System",
     "startWithWindows": false,
-    "alwaysOnTop": false
+    "alwaysOnTop": false,
+    "popupWidth": 480,
+    "popupOutputMaxHeight": 280,
+    "collapseSource": false
   }
 }

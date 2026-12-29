@@ -210,9 +210,26 @@ public partial class App : Wpf.Application
         _engine = new LlamaServerManager(_config);
         _tts = new MultilingualTtsEngine(_config);
         _ocr = new CompositeOcrEngine(_config);
-        _window = new TranslateWindow(_engine, pinned: _config.Ui.AlwaysOnTop, tts: _tts);
+        _window = new TranslateWindow(
+            _engine,
+            pinned: _config.Ui.AlwaysOnTop,
+            tts: _tts,
+            initialWidth: _config.Ui.PopupWidth,
+            initialOutputMaxHeight: _config.Ui.PopupOutputMaxHeight,
+            collapseSource: _config.Ui.CollapseSource);
         _window.AttachTheme(_theme);
         _window.SettingsRequested += OpenSettings;
+        _window.SizePreferenceChanged += (width, outputMaxHeight) =>
+        {
+            _config.Ui.PopupWidth = width;
+            _config.Ui.PopupOutputMaxHeight = outputMaxHeight;
+            _configService?.Save();
+        };
+        _window.CollapseSourceChanged += collapsed =>
+        {
+            _config.Ui.CollapseSource = collapsed;
+            _configService?.Save();
+        };
 
         _tray = new TrayController(
             _window,

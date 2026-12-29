@@ -3,12 +3,18 @@ using System.Runtime.InteropServices;
 namespace VeloTrans.App;
 
 /// <summary>
-/// App 层自用的少量 Win32 调用（托盘图标句柄回收、修饰键状态、前台激活）。
+/// App 层自用的少量 Win32 调用（托盘图标句柄回收、修饰键状态、前台激活、Win11 DWM 亚克力材质）。
 /// <see cref="VeloTrans.Win32"/> 是下层库，App 依赖它而非被它依赖，所以不放过去。
 /// </summary>
 internal static class AppNative
 {
     private const short KeyDownMask = unchecked((short)0x8000);
+    private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+    private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+    private const int DWMWA_SYSTEMBACKDROP_TYPE = 38;
+    private const int DWMWCP_ROUND = 2;
+    private const int DWMSBT_TRANSIENTWINDOW = 3; // Acrylic（Win11 22H2+）
+
     private static readonly int[] ModifierKeys =
     [
         0x10, // VK_SHIFT
@@ -47,6 +53,65 @@ internal static class AppNative
         }
     }
 
+    /// <summary>
+    /// 尝试为窗口启用 Win11 22H2+ 原生亚克力毛玻璃背景与系统圆角。
+    /// Win10 或调用失败时安全返回 false（调用方应退回纯色卡片背景）。
+    /// </summary>
+    public static bool TryApplyWin11Acrylic(nint hwnd, bool isDark)
+    {
+        if (hwnd == 0 || !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621))
+        {
+            return false;
+        }
+
+        try
+        {
+            var margins = new MARGINS { cxLeftWidth = -1, cxRightWidth = -1, cyTopHeight = -1, cyBottomHeight = -1 };
+            _ = DwmExtendFrameIntoClientArea(hwnd, ref margins);
+
+            int dark = isDark ? 1 : 0;
+            _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref dark, sizeof(int));
+
+            int corner = DWMWCP_ROUND;
+            _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref corner, sizeof(int));
+
+            int backdrop = DWMSBT_TRANSIENTWINDOW;
+            return DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, ref backdrop, sizeof(int)) == 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>动态更新窗口的 DWM 深浅色模式，让原生亚克力色调跟随主题即时切换。</summary>
+    public static void SetImmersiveDarkMode(nint hwnd, bool isDark)
+    {
+        if (hwnd == 0 || !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041))
+        {
+            return;
+        }
+
+        try
+        {
+            int dark = isDark ? 1 : 0;
+            _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref dark, sizeof(int));
+        }
+        catch
+        {
+            // 忽略 DWM 不可用情况。
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MARGINS
+    {
+        public int cxLeftWidth;
+        public int cxRightWidth;
+        public int cyTopHeight;
+        public int cyBottomHeight;
+    }
+
     [DllImport("user32.dll")]
     private static extern short GetAsyncKeyState(int vKey);
 
@@ -57,4 +122,10 @@ internal static class AppNative
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool DestroyIconCore(nint hIcon);
+
+    [DllImport("dwmapi.dll", ExactSpelling = true)]
+    private static extern int DwmExtendFrameIntoClientArea(nint hWnd, ref MARGINS pMarInset);
+
+    [DllImport("dwmapi.dll", ExactSpelling = true)]
+    private static extern int DwmSetWindowAttribute(nint hwnd, int dwAttribute, ref int pvAttribute, int cbAttribute);
 }
