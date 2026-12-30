@@ -7,9 +7,9 @@ namespace VeloTrans.Engine.Tts;
 
 /// <summary>
 /// 多语种离线 TTS 路由引擎：
-/// - 中文 / 英文 / 中英混读 → <see cref="MatchaTtsEngine"/>（Matcha-Icefall + Misaki 英文词典，16 kHz，RTF ≈ 0.03）；
+/// - 中文 / 英文 / 中英混读 → <see cref="KokoroTtsEngine"/>（Kokoro v1.1 FP32，24 kHz，103 音色）；
 /// - 日文 → <see cref="SupertonicTtsEngine"/>（Supertonic 3 int8，原生 ja，44.1 kHz，NumSteps = 5）；
-/// - 可选 <see cref="KokoroTtsEngine"/>（手动指定 <c>tts.Engine = "Kokoro"</c> 或 Matcha 缺失时回退）。
+/// - 可选 <see cref="MatchaTtsEngine"/>（手动指定 <c>tts.Engine = "Matcha"</c> 或 Kokoro 缺失时回退）。
 /// </summary>
 public sealed class MultilingualTtsEngine : ITtsEngine
 {

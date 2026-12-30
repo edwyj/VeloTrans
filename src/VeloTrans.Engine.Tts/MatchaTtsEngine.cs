@@ -40,6 +40,7 @@ public sealed class MatchaTtsEngine : ITtsEngine
     private readonly CancellationTokenSource _idleCts = new();
 
     private OfflineTts? _tts;
+    private int _loadedSampleRate;
     private string? _loadedModelDir;
     private CancellationTokenSource? _current;
     private AudioPlaybackSession? _playback;
@@ -247,10 +248,12 @@ public sealed class MatchaTtsEngine : ITtsEngine
         });
 
         AudioPlaybackSession session = new(BufferRefillThreshold);
+        int prewarmSampleRate;
         bool abandoned;
         lock (_gate)
         {
             abandoned = !ReferenceEquals(_current, cts);
+            prewarmSampleRate = _loadedSampleRate;
             if (!abandoned)
             {
                 _playback = session;
@@ -265,6 +268,11 @@ public sealed class MatchaTtsEngine : ITtsEngine
         Task producer = ProduceAsync(sentences, language, channel.Writer, ct);
         try
         {
+            if (prewarmSampleRate > 0)
+            {
+                session.PreWarm(prewarmSampleRate);
+            }
+
             await foreach (TtsAudioClip clip in channel.Reader.ReadAllAsync(ct).ConfigureAwait(false))
             {
                 if (clip.Samples.Length == 0)
@@ -272,7 +280,6 @@ public sealed class MatchaTtsEngine : ITtsEngine
                     continue;
                 }
 
-                session.EnsureDevice(clip.SampleRate);
                 session.Add(clip);
                 await session.WaitUntilBelowAsync(ct).ConfigureAwait(false);
             }
@@ -433,6 +440,7 @@ public sealed class MatchaTtsEngine : ITtsEngine
         {
             tts = _tts;
             _tts = null;
+            _loadedSampleRate = 0;
             _loadedModelDir = null;
         }
 
@@ -478,6 +486,7 @@ public sealed class MatchaTtsEngine : ITtsEngine
         {
             tts = _tts;
             _tts = null;
+            _loadedSampleRate = 0;
             _loadedModelDir = null;
         }
 
@@ -521,6 +530,7 @@ public sealed class MatchaTtsEngine : ITtsEngine
 
                 stale = _tts;
                 _tts = null;
+                _loadedSampleRate = 0;
                 _loadedModelDir = null;
                 Touch();
                 _idleLoop ??= Task.Run(IdleLoopAsync);
@@ -532,11 +542,13 @@ public sealed class MatchaTtsEngine : ITtsEngine
             }
 
             OfflineTts created = await Task.Run(() => CreateNative(resolved), ct).ConfigureAwait(false);
+            int sampleRate = created.SampleRate;
             lock (_gate)
             {
                 if (!_disposed)
                 {
                     _tts = created;
+                    _loadedSampleRate = sampleRate;
                     _loadedModelDir = resolved;
                     Touch();
                     return (created, _nativeSync);
@@ -634,6 +646,7 @@ public sealed class MatchaTtsEngine : ITtsEngine
 
             OfflineTts tts = _tts;
             _tts = null;
+            _loadedSampleRate = 0;
             _loadedModelDir = null;
             return tts;
         }

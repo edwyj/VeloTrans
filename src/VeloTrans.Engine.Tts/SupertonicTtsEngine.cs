@@ -64,6 +64,7 @@ public sealed class SupertonicTtsEngine : ITtsEngine
     private readonly object _nativeSync = new();
     private readonly SemaphoreSlim _loading = new(1, 1);
     private OfflineTts? _tts;
+    private int _loadedSampleRate;
     private string? _loadedModelDir;
     private CancellationTokenSource? _current;
     private AudioPlaybackSession? _playback;
@@ -276,11 +277,13 @@ public sealed class SupertonicTtsEngine : ITtsEngine
         });
 
         AudioPlaybackSession session = new(BufferRefillThreshold);
+        int prewarmSampleRate;
         bool abandoned;
         lock (_gate)
         {
             // 期间可能已被 StopAsync / 新朗读取消：放弃本次，交给对方清理。
             abandoned = !ReferenceEquals(_current, cts);
+            prewarmSampleRate = _loadedSampleRate;
             if (!abandoned)
             {
                 _playback = session;
@@ -295,6 +298,11 @@ public sealed class SupertonicTtsEngine : ITtsEngine
         Task producer = ProduceAsync(sentences, language, channel.Writer, ct);
         try
         {
+            if (prewarmSampleRate > 0)
+            {
+                session.PreWarm(prewarmSampleRate);
+            }
+
             await foreach (TtsAudioClip clip in channel.Reader.ReadAllAsync(ct).ConfigureAwait(false))
             {
                 if (clip.Samples.Length == 0)
@@ -302,7 +310,6 @@ public sealed class SupertonicTtsEngine : ITtsEngine
                     continue;
                 }
 
-                session.EnsureDevice(clip.SampleRate);
                 session.Add(clip);
                 await session.WaitUntilBelowAsync(ct).ConfigureAwait(false);
             }
@@ -468,6 +475,7 @@ public sealed class SupertonicTtsEngine : ITtsEngine
         {
             tts = _tts;
             _tts = null;
+            _loadedSampleRate = 0;
             _loadedModelDir = null;
         }
 
@@ -513,6 +521,7 @@ public sealed class SupertonicTtsEngine : ITtsEngine
         {
             tts = _tts;
             _tts = null;
+            _loadedSampleRate = 0;
             _loadedModelDir = null;
         }
 
@@ -563,6 +572,7 @@ public sealed class SupertonicTtsEngine : ITtsEngine
 
                 stale = _tts;
                 _tts = null;
+                _loadedSampleRate = 0;
                 _loadedModelDir = null;
                 Touch();
                 _idleLoop ??= Task.Run(IdleLoopAsync);
@@ -574,6 +584,7 @@ public sealed class SupertonicTtsEngine : ITtsEngine
             }
 
             OfflineTts created = await Task.Run(() => CreateNative(resolved), ct).ConfigureAwait(false);
+            int sampleRate = created.SampleRate;
             lock (_gate)
             {
                 if (_disposed)
@@ -583,6 +594,7 @@ public sealed class SupertonicTtsEngine : ITtsEngine
                 else
                 {
                     _tts = created;
+                    _loadedSampleRate = sampleRate;
                     _loadedModelDir = resolved;
                     Touch();
                     return (created, _nativeSync);
@@ -673,6 +685,7 @@ public sealed class SupertonicTtsEngine : ITtsEngine
 
             OfflineTts tts = _tts;
             _tts = null;
+            _loadedSampleRate = 0;
             _loadedModelDir = null;
             return tts;
         }

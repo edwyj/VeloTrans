@@ -242,3 +242,79 @@ public class MultilingualTtsEngineTests
         }
     }
 }
+
+public class AudioPlaybackSessionTests
+{
+    [Fact]
+    public void ComputeLeadingSilenceSamples_ColdStart_ReturnsFullLeadingSilence()
+    {
+        int samples = AudioPlaybackSession.ComputeLeadingSilenceSamples(
+            sampleRate: 24000,
+            requiredLead: TimeSpan.FromMilliseconds(280),
+            elapsedSincePlay: TimeSpan.Zero,
+            minSafetyLead: TimeSpan.FromMilliseconds(30));
+
+        Assert.Equal(6720, samples);
+    }
+
+    [Fact]
+    public void ComputeLeadingSilenceSamples_PartiallyWarmed_ReturnsRemainingDuration()
+    {
+        int samples = AudioPlaybackSession.ComputeLeadingSilenceSamples(
+            sampleRate: 24000,
+            requiredLead: TimeSpan.FromMilliseconds(280),
+            elapsedSincePlay: TimeSpan.FromMilliseconds(100),
+            minSafetyLead: TimeSpan.FromMilliseconds(30));
+
+        Assert.Equal(4320, samples);
+    }
+
+    [Fact]
+    public void ComputeLeadingSilenceSamples_FullyWarmed_ReturnsMinSafetyLead()
+    {
+        int samples = AudioPlaybackSession.ComputeLeadingSilenceSamples(
+            sampleRate: 24000,
+            requiredLead: TimeSpan.FromMilliseconds(280),
+            elapsedSincePlay: TimeSpan.FromMilliseconds(600),
+            minSafetyLead: TimeSpan.FromMilliseconds(30));
+
+        Assert.Equal(720, samples);
+    }
+
+    [Fact]
+    public void ComputeLeadingSilenceSamples_ZeroSampleRateOrNoLead_ReturnsZero()
+    {
+        Assert.Equal(0, AudioPlaybackSession.ComputeLeadingSilenceSamples(
+            sampleRate: 0,
+            requiredLead: TimeSpan.FromMilliseconds(280),
+            elapsedSincePlay: TimeSpan.Zero,
+            minSafetyLead: TimeSpan.FromMilliseconds(30)));
+
+        Assert.Equal(0, AudioPlaybackSession.ComputeLeadingSilenceSamples(
+            sampleRate: 24000,
+            requiredLead: TimeSpan.Zero,
+            elapsedSincePlay: TimeSpan.Zero,
+            minSafetyLead: TimeSpan.Zero));
+    }
+
+    [Fact]
+    public void BuildPcmBytes_PrependsZerosAndClampsSamples()
+    {
+        float[] input = [-1.5f, -0.5f, 0.0f, 0.25f, 2.0f];
+        byte[] bytes = AudioPlaybackSession.BuildPcmBytes(input, leadingSilenceSamples: 4);
+
+        Assert.Equal((4 + input.Length) * sizeof(float), bytes.Length);
+        Span<float> floats = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(bytes.AsSpan());
+
+        for (int i = 0; i < 4; i++)
+        {
+            Assert.Equal(0f, floats[i]);
+        }
+
+        Assert.Equal(-0.99f, floats[4]);
+        Assert.Equal(-0.5f, floats[5]);
+        Assert.Equal(0.0f, floats[6]);
+        Assert.Equal(0.25f, floats[7]);
+        Assert.Equal(0.99f, floats[8]);
+    }
+}
