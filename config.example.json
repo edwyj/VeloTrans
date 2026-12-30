@@ -22,11 +22,11 @@
   },
   "tts": {
     "engine": "Auto",
-    "modelDir": "runtime/models/tts/kokoro-int8-multi-lang-v1_1",
+    "modelDir": "runtime/models/tts/matcha-icefall-zh-en",
     "japaneseModelDir": "runtime/models/tts/supertonic-3-tts-int8",
     "speakerId": 0,
     "speed": 1.0,
-    "idleTimeoutSeconds": 300
+    "idleTimeoutSeconds": 900
   },
   "ocr": {
     "engine": "RapidOcr",

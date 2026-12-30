@@ -263,6 +263,23 @@ public partial class App : Wpf.Application
 
         // 预热隐藏浮窗：首次呼出时窗口句柄与视觉树均已就绪。
         _window.Prewarm();
+
+        // 延迟 2 秒在后台预热纯 CPU TTS 模型（0 显存），让首次点击朗读即刻出声。
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+                if (!_exiting && _tts is MultilingualTtsEngine multi)
+                {
+                    await multi.WarmupAsync().ConfigureAwait(false);
+                }
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine($"[VeloTrans] TTS 后台预热跳过：{ex.Message}");
+            }
+        });
     }
 
     private (AppConfig Config, ConfigService? Service, string? Warning) LoadConfiguration()

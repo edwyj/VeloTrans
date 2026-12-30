@@ -62,6 +62,73 @@ public static class SentenceSplitter
         return result;
     }
 
+    /// <summary>
+    /// 流式首句短切：先按 <see cref="Split"/> 正常分句，再对过长的第一句在首个合理子句标点处
+    /// （逗号 / 顿号 / 分号 / 冒号）切一刀，让第一声尽快出来；后续句子保持完整停顿韵律。
+    /// </summary>
+    public static IReadOnlyList<string> SplitForStreaming(string? text)
+    {
+        IReadOnlyList<string> sentences = Split(text);
+        if (sentences.Count == 0)
+        {
+            return sentences;
+        }
+
+        string first = sentences[0];
+        bool hasCjk = ContainsCjkOrKana(first);
+        int triggerLength = hasCjk ? 18 : 45;
+        int minLeadLength = hasCjk ? 8 : 18;
+        if (first.Length <= triggerLength)
+        {
+            return sentences;
+        }
+
+        int splitIndex = -1;
+        for (int i = minLeadLength; i < first.Length - 1; i++)
+        {
+            if (ClauseSeparators.IndexOf(first[i]) >= 0)
+            {
+                splitIndex = i;
+                break;
+            }
+        }
+
+        if (splitIndex < 0)
+        {
+            return sentences;
+        }
+
+        string lead = first[..(splitIndex + 1)].Trim();
+        string tail = first[(splitIndex + 1)..].Trim();
+        if (lead.Length == 0 || tail.Length == 0)
+        {
+            return sentences;
+        }
+
+        var result = new List<string>(sentences.Count + 1) { lead, tail };
+        for (int i = 1; i < sentences.Count; i++)
+        {
+            result.Add(sentences[i]);
+        }
+
+        return result;
+    }
+
+    private const string ClauseSeparators = "，,、；;：:";
+
+    private static bool ContainsCjkOrKana(string text)
+    {
+        foreach (char c in text)
+        {
+            if (c is (>= '\u3040' and <= '\u30FF') or (>= '\u3400' and <= '\u4DBF') or (>= '\u4E00' and <= '\u9FFF'))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static bool IsEnder(char c) => Enders.IndexOf(c) >= 0;
 
     private static bool IsCloser(char c) => Closers.IndexOf(c) >= 0;

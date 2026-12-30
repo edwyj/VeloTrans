@@ -35,8 +35,8 @@ public sealed class SupertonicTtsEngine : ITtsEngine
     private const int NumThreads = 4;
     private const string Provider = "cpu";
 
-    /// <summary>去噪步数：调升至 8 以改善音质与自然度（仍保持 CPU 实时）。</summary>
-    private const int NumSteps = 8;
+    /// <summary>去噪步数：5 步在速度（RTF ≈ 0.37）与音质间更均衡。</summary>
+    private const int NumSteps = 5;
 
     /// <summary>管道里最多积压的句数（一句在播、一句已写入、一句在合成）。</summary>
     private const int PipelineCapacity = 3;
@@ -219,7 +219,7 @@ public sealed class SupertonicTtsEngine : ITtsEngine
         ArgumentNullException.ThrowIfNull(text);
         cancellationToken.ThrowIfCancellationRequested();
 
-        IReadOnlyList<string> sentences = SentenceSplitter.Split(text);
+        IReadOnlyList<string> sentences = SentenceSplitter.SplitForStreaming(text);
 
         // 1. 取消上一次朗读的合成，并摘下它的播放会话。
         CancellationTokenSource cts = new();

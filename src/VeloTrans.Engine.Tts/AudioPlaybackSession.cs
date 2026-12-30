@@ -65,8 +65,14 @@ internal sealed class AudioPlaybackSession : IAsyncDisposable
                 return;
             }
 
-            byte[] bytes = new byte[clip.Samples.Length * sizeof(float)];
-            Buffer.BlockCopy(clip.Samples, 0, bytes, 0, bytes.Length);
+            float[] src = clip.Samples;
+            byte[] bytes = new byte[src.Length * sizeof(float)];
+            Span<float> dst = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(bytes.AsSpan());
+            for (int i = 0; i < src.Length; i++)
+            {
+                dst[i] = Math.Clamp(src[i], -0.99f, 0.99f);
+            }
+
             _buffer.AddSamples(bytes, 0, bytes.Length);
         }
     }
