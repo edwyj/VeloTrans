@@ -19,8 +19,14 @@ public enum RuntimeComponentKind
 
 public enum DownloadMirror
 {
-    HuggingFace,
-    ModelScope,
+    /// <summary>自动：优先官方主站，连不上/超时/错误页时自动切换国内镜像。</summary>
+    Auto,
+
+    /// <summary>国内镜像优先（ModelScope / HF-Mirror / gh-proxy.com）。</summary>
+    DomesticFirst,
+
+    /// <summary>海外官方优先（Hugging Face / GitHub），失败时自动回退备用镜像。</summary>
+    OfficialFirst,
 }
 
 public sealed record ComponentStatus(
@@ -41,15 +47,24 @@ public sealed record AssetDownloadProgress(
     string StatusText);
 
 /// <summary>
-/// 离线运行时与模型资产检查、断点续传下载与解压管理器。
-/// 支持从 Hugging Face / ModelScope（国内加速）图形化一键拉取 LLM、TTS 与 OCR 资产。
+/// 离线运行时与模型资产检查、多源自动故障转移断点续传下载与解压管理器。
 /// </summary>
 public static class RuntimeAssetManager
 {
-    private const string LlamaReleaseApiUrl = "https://api.github.com/repos/ggml-org/llama.cpp/releases/latest";
+    internal const string LlamaReleasesListApiUrl =
+        "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=10";
+
+    // 当 GitHub API 不可达或限流时的已验证保底版本（直连与 gh-proxy.com 均实测 HTTP 206 + PK 魔数）。
+    internal const string PinnedLlamaVulkanUrl =
+        "https://github.com/ggml-org/llama.cpp/releases/download/b13815/llama-b13815-bin-win-vulkan-x64.zip";
+
+    private const string GhProxyPrefix = "https://gh-proxy.com/";
 
     private const string HyMtHuggingFaceUrl =
         "https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/resolve/main/Hy-MT3-1.8B-Q4_K_M.gguf";
+
+    private const string HyMtHfMirrorUrl =
+        "https://hf-mirror.com/tencent/Hy-MT3-1.8B-GGUF/resolve/main/Hy-MT3-1.8B-Q4_K_M.gguf";
 
     private const string HyMtModelScopeUrl =
         "https://www.modelscope.cn/models/Tencent-Hunyuan/Hy-MT3-1.8B-GGUF/resolve/master/Hy-MT3-1.8B-Q4_K_M.gguf";
@@ -59,6 +74,9 @@ public static class RuntimeAssetManager
 
     private const string SupertonicArchiveUrl =
         "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2";
+
+    private static readonly TimeSpan DefaultHeaderTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan ApiTimeout = TimeSpan.FromSeconds(8);
 
     private static readonly (string Name, string Url)[] OcrFiles =
     [
@@ -94,18 +112,63 @@ public static class RuntimeAssetManager
         return client;
     }
 
-    public static string BuildHyMtModelUrl(DownloadMirror mirror)
-        => mirror == DownloadMirror.ModelScope ? HyMtModelScopeUrl : HyMtHuggingFaceUrl;
+    public static string BuildHyMtModelUrl(DownloadMirror mirror) => BuildHyMtModelUrls(mirror)[0];
 
-    /// <summary>从 GitHub Releases latest JSON 中提取 <c>bin-win-vulkan-x64.zip</c> 下载链接。</summary>
+    /// <summary>按下载策略生成 Hy-MT3 模型候选下载源列表（全部实测支持 HTTP 206 + GGUF）。</summary>
+    public static IReadOnlyList<string> BuildHyMtModelUrls(DownloadMirror mirror)
+        => mirror == DownloadMirror.DomesticFirst
+            ? [HyMtModelScopeUrl, HyMtHfMirrorUrl, HyMtHuggingFaceUrl]
+            : [HyMtHuggingFaceUrl, HyMtModelScopeUrl, HyMtHfMirrorUrl];
+
+    /// <summary>按下载策略生成 GitHub Release 资产候选下载源列表（支持 gh-proxy.com 镜像兜底）。</summary>
+    public static IReadOnlyList<string> BuildGitHubAssetUrls(string githubUrl, DownloadMirror mirror)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(githubUrl);
+        string proxyUrl = GhProxyPrefix + githubUrl;
+        return mirror == DownloadMirror.DomesticFirst
+            ? [proxyUrl, githubUrl]
+            : [githubUrl, proxyUrl];
+    }
+
+    /// <summary>
+    /// 从 GitHub Releases JSON（兼容单个 release 对象或 releases 数组）中提取首个
+    /// <c>bin-win-vulkan-x64.zip</c> 下载链接。
+    /// </summary>
     public static string ParseLlamaVulkanAssetUrl(string releaseJson)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(releaseJson);
         using JsonDocument doc = JsonDocument.Parse(releaseJson);
-        if (!doc.RootElement.TryGetProperty("assets", out JsonElement assets)
+        JsonElement root = doc.RootElement;
+
+        if (root.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement release in root.EnumerateArray())
+            {
+                if (TryFindVulkanAssetInRelease(release, out string? url))
+                {
+                    return url!;
+                }
+            }
+        }
+        else if (root.ValueKind == JsonValueKind.Object)
+        {
+            if (TryFindVulkanAssetInRelease(root, out string? url))
+            {
+                return url!;
+            }
+        }
+
+        throw new InvalidOperationException("未在 llama.cpp Release 响应中找到 bin-win-vulkan-x64.zip 资产。");
+    }
+
+    private static bool TryFindVulkanAssetInRelease(JsonElement release, out string? url)
+    {
+        url = null;
+        if (release.ValueKind != JsonValueKind.Object
+            || !release.TryGetProperty("assets", out JsonElement assets)
             || assets.ValueKind != JsonValueKind.Array)
         {
-            throw new InvalidOperationException("GitHub Releases 响应中缺少 assets 字段。");
+            return false;
         }
 
         foreach (JsonElement asset in assets.EnumerateArray())
@@ -117,16 +180,17 @@ public static class RuntimeAssetManager
             }
 
             string? name = nameEl.GetString();
-            string? url = urlEl.GetString();
+            string? candidate = urlEl.GetString();
             if (!string.IsNullOrEmpty(name)
-                && !string.IsNullOrEmpty(url)
+                && !string.IsNullOrEmpty(candidate)
                 && name.EndsWith("bin-win-vulkan-x64.zip", StringComparison.OrdinalIgnoreCase))
             {
-                return url;
+                url = candidate;
+                return true;
             }
         }
 
-        throw new InvalidOperationException("未在 llama.cpp 最新版本中找到 bin-win-vulkan-x64.zip 资产。");
+        return false;
     }
 
     /// <summary>检查 LLM / TTS / OCR 三大离线组件是否已就绪。</summary>
@@ -137,7 +201,6 @@ public static class RuntimeAssetManager
     {
         ArgumentNullException.ThrowIfNull(config);
 
-        // 1. LLM
         List<string> llmMissing = [];
         string serverPath = PathResolver.ResolvePath(config.Llm.ServerPath, baseDir, localAppDataOverride);
         string modelPath = PathResolver.ResolvePath(config.Llm.ModelPath, baseDir, localAppDataOverride);
@@ -151,7 +214,6 @@ public static class RuntimeAssetManager
             llmMissing.Add(Path.GetFileName(modelPath));
         }
 
-        // 2. TTS (Kokoro FP32 中/英 + Supertonic 3 日文)
         List<string> ttsMissing = [];
         string kokoroDir = PathResolver.ResolvePath(config.Tts.ModelDir, baseDir, localAppDataOverride);
         bool kokoroOk = KokoroRequiredFiles.All(f => File.Exists(Path.Combine(kokoroDir, f)));
@@ -166,7 +228,6 @@ public static class RuntimeAssetManager
             ttsMissing.Add("Supertonic 日文模型");
         }
 
-        // 3. OCR (PP-OCRv6)
         List<string> ocrMissing = [];
         string ocrDir = PathResolver.ResolvePath(config.Ocr.ModelDir, baseDir, localAppDataOverride);
         foreach ((string name, _) in OcrFiles)
@@ -216,14 +277,15 @@ public static class RuntimeAssetManager
         IReadOnlyList<RuntimeComponentKind> components,
         DownloadMirror mirror,
         IProgress<AssetDownloadProgress>? progress,
-        CancellationToken ct)
+        CancellationToken ct,
+        string? targetRuntimeBaseDir = null)
     {
         if (components.Count == 0)
         {
             return;
         }
 
-        string runtimeRoot = Path.Combine(PathResolver.GetRuntimeBaseDirectory(), "runtime");
+        string runtimeRoot = Path.Combine(targetRuntimeBaseDir ?? PathResolver.GetRuntimeBaseDirectory(), "runtime");
         Directory.CreateDirectory(runtimeRoot);
 
         int count = components.Count;
@@ -240,7 +302,7 @@ public static class RuntimeAssetManager
                     await DownloadLlmAsync(runtimeRoot, mirror, progress, basePct, spanPct, ct).ConfigureAwait(false);
                     break;
                 case RuntimeComponentKind.Tts:
-                    await DownloadTtsAsync(runtimeRoot, progress, basePct, spanPct, ct).ConfigureAwait(false);
+                    await DownloadTtsAsync(runtimeRoot, mirror, progress, basePct, spanPct, ct).ConfigureAwait(false);
                     break;
                 case RuntimeComponentKind.Ocr:
                     await DownloadOcrAsync(runtimeRoot, progress, basePct, spanPct, ct).ConfigureAwait(false);
@@ -258,6 +320,37 @@ public static class RuntimeAssetManager
             "全部选定组件已准备就绪。"));
     }
 
+    private static async Task<string> ResolveLlamaVulkanUrlAsync(
+        IProgress<AssetDownloadProgress>? progress,
+        double basePct,
+        CancellationToken ct)
+    {
+        progress?.Report(new AssetDownloadProgress(
+            RuntimeComponentKind.Llm, "llama.cpp", 0, null, 0, basePct, "正在查询 llama.cpp 最新 Vulkan 版本…"));
+
+        try
+        {
+            using var apiCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            apiCts.CancelAfter(ApiTimeout);
+            using HttpResponseMessage resp = await Http.GetAsync(LlamaReleasesListApiUrl, apiCts.Token).ConfigureAwait(false);
+            resp.EnsureSuccessStatusCode();
+            string releaseJson = await resp.Content.ReadAsStringAsync(apiCts.Token).ConfigureAwait(false);
+            return ParseLlamaVulkanAssetUrl(releaseJson);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Trace.WriteLine($"[VeloTrans] 查询 llama.cpp 最新版本失败，回退至保底版本 b13815：{ex.Message}");
+            progress?.Report(new AssetDownloadProgress(
+                RuntimeComponentKind.Llm, "llama.cpp", 0, null, 0, basePct,
+                "GitHub API 暂不可达，已自动选用已验证的 Vulkan 稳定版本（b13815）…"));
+            return PinnedLlamaVulkanUrl;
+        }
+    }
+
     private static async Task DownloadLlmAsync(
         string runtimeRoot,
         DownloadMirror mirror,
@@ -269,23 +362,19 @@ public static class RuntimeAssetManager
         string llamaDir = Path.Combine(runtimeRoot, "llama");
         string llmModelPath = Path.Combine(runtimeRoot, "models", "llm", "Hy-MT3-1.8B-Q4_K_M.gguf");
 
-        // 1. llama.cpp Vulkan x64
-        progress?.Report(new AssetDownloadProgress(
-            RuntimeComponentKind.Llm, "llama.cpp", 0, null, 0, basePct, "正在查询 llama.cpp 最新 Vulkan 版本…"));
-
-        string releaseJson;
-        using (HttpResponseMessage resp = await Http.GetAsync(LlamaReleaseApiUrl, ct).ConfigureAwait(false))
-        {
-            resp.EnsureSuccessStatusCode();
-            releaseJson = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        }
-
-        string zipUrl = ParseLlamaVulkanAssetUrl(releaseJson);
-        string zipName = Path.GetFileName(new Uri(zipUrl).LocalPath);
+        // 1. llama.cpp Vulkan x64（自动主站 → 镜像）
+        string githubZipUrl = await ResolveLlamaVulkanUrlAsync(progress, basePct, ct).ConfigureAwait(false);
+        string zipName = Path.GetFileName(new Uri(githubZipUrl).LocalPath);
         string zipPath = Path.Combine(runtimeRoot, zipName);
 
-        await DownloadFileWithResumeAsync(
-            zipUrl, zipPath, RuntimeComponentKind.Llm, progress, basePct, spanPct * 0.15, ct).ConfigureAwait(false);
+        await DownloadFromCandidatesAsync(
+            BuildGitHubAssetUrls(githubZipUrl, mirror),
+            zipPath,
+            RuntimeComponentKind.Llm,
+            progress,
+            basePct,
+            spanPct * 0.15,
+            ct).ConfigureAwait(false);
 
         progress?.Report(new AssetDownloadProgress(
             RuntimeComponentKind.Llm, zipName, 0, null, 0, basePct + spanPct * 0.15, "正在解压 llama.cpp…"));
@@ -322,10 +411,9 @@ public static class RuntimeAssetManager
             TryDeleteFile(zipPath);
         }
 
-        // 2. Hy-MT3-1.8B-Q4_K_M.gguf
-        string modelUrl = BuildHyMtModelUrl(mirror);
-        await DownloadFileWithResumeAsync(
-            modelUrl,
+        // 2. Hy-MT3-1.8B-Q4_K_M.gguf（HuggingFace / ModelScope / HF-Mirror 自动故障转移）
+        await DownloadFromCandidatesAsync(
+            BuildHyMtModelUrls(mirror),
             llmModelPath,
             RuntimeComponentKind.Llm,
             progress,
@@ -336,6 +424,7 @@ public static class RuntimeAssetManager
 
     private static async Task DownloadTtsAsync(
         string runtimeRoot,
+        DownloadMirror mirror,
         IProgress<AssetDownloadProgress>? progress,
         double basePct,
         double spanPct,
@@ -347,9 +436,14 @@ public static class RuntimeAssetManager
         // 1. Kokoro v1.1 FP32
         string kokoroDir = Path.Combine(ttsRoot, "kokoro-multi-lang-v1_1");
         string kokoroArchive = Path.Combine(ttsRoot, "kokoro-multi-lang-v1_1.tar.bz2");
-        await DownloadFileWithResumeAsync(
-            KokoroArchiveUrl, kokoroArchive, RuntimeComponentKind.Tts, progress, basePct, spanPct * 0.65, ct)
-            .ConfigureAwait(false);
+        await DownloadFromCandidatesAsync(
+            BuildGitHubAssetUrls(KokoroArchiveUrl, mirror),
+            kokoroArchive,
+            RuntimeComponentKind.Tts,
+            progress,
+            basePct,
+            spanPct * 0.65,
+            ct).ConfigureAwait(false);
 
         progress?.Report(new AssetDownloadProgress(
             RuntimeComponentKind.Tts, "kokoro-multi-lang-v1_1.tar.bz2", 0, null, 0, basePct + spanPct * 0.65,
@@ -359,10 +453,14 @@ public static class RuntimeAssetManager
         // 2. Supertonic 3 int8 (日文)
         string jaDir = Path.Combine(ttsRoot, "supertonic-3-tts-int8");
         string jaArchive = Path.Combine(ttsRoot, "supertonic-3-tts-int8.tar.bz2");
-        await DownloadFileWithResumeAsync(
-            SupertonicArchiveUrl, jaArchive, RuntimeComponentKind.Tts, progress,
-            basePct + spanPct * 0.70, spanPct * 0.25, ct)
-            .ConfigureAwait(false);
+        await DownloadFromCandidatesAsync(
+            BuildGitHubAssetUrls(SupertonicArchiveUrl, mirror),
+            jaArchive,
+            RuntimeComponentKind.Tts,
+            progress,
+            basePct + spanPct * 0.70,
+            spanPct * 0.25,
+            ct).ConfigureAwait(false);
 
         progress?.Report(new AssetDownloadProgress(
             RuntimeComponentKind.Tts, "supertonic-3-tts-int8.tar.bz2", 0, null, 0, basePct + spanPct * 0.95,
@@ -384,8 +482,8 @@ public static class RuntimeAssetManager
         for (int i = 0; i < OcrFiles.Length; i++)
         {
             (string name, string url) = OcrFiles[i];
-            await DownloadFileWithResumeAsync(
-                url,
+            await DownloadFromCandidatesAsync(
+                [url],
                 Path.Combine(ocrDir, name),
                 RuntimeComponentKind.Ocr,
                 progress,
@@ -395,13 +493,87 @@ public static class RuntimeAssetManager
         }
     }
 
-    private static async Task DownloadFileWithResumeAsync(
+    /// <summary>
+    /// 依次尝试多个候选下载源，支持响应头短超时自动切源、拒绝 <c>text/html</c> 错误页以及 <c>.part</c> 断点续传。
+    /// </summary>
+    public static async Task DownloadFromCandidatesAsync(
+        IReadOnlyList<string> candidateUrls,
+        string destPath,
+        RuntimeComponentKind component,
+        IProgress<AssetDownloadProgress>? progress,
+        double basePct,
+        double spanPct,
+        CancellationToken ct,
+        HttpClient? httpClient = null,
+        TimeSpan? headerTimeout = null)
+    {
+        if (candidateUrls.Count == 0)
+        {
+            throw new ArgumentException("至少需要一个候选下载链接。", nameof(candidateUrls));
+        }
+
+        HttpClient client = httpClient ?? Http;
+        TimeSpan connectHeaderTimeout = headerTimeout ?? DefaultHeaderTimeout;
+        string fileName = Path.GetFileName(destPath);
+        List<string> failures = [];
+
+        for (int i = 0; i < candidateUrls.Count; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            string url = candidateUrls[i];
+            string host = TryGetHost(url);
+
+            try
+            {
+                await DownloadSingleWithResumeAsync(
+                    client,
+                    url,
+                    destPath,
+                    component,
+                    progress,
+                    basePct,
+                    spanPct,
+                    connectHeaderTimeout,
+                    ct).ConfigureAwait(false);
+                return;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                string reason = ex is OperationCanceledException ? $"连接超时（>{connectHeaderTimeout.TotalSeconds:0}s）" : ex.Message;
+                failures.Add($"{host}: {reason}");
+                Trace.WriteLine($"[VeloTrans] 下载源失败 ({i + 1}/{candidateUrls.Count}) {host}: {reason}");
+
+                if (i + 1 < candidateUrls.Count)
+                {
+                    string nextHost = TryGetHost(candidateUrls[i + 1]);
+                    progress?.Report(new AssetDownloadProgress(
+                        component,
+                        fileName,
+                        0,
+                        null,
+                        0,
+                        basePct,
+                        $"源 {host} 不可用，正在自动切换备用镜像 {nextHost}（{i + 2}/{candidateUrls.Count}）…"));
+                }
+            }
+        }
+
+        throw new IOException($"所有下载源均失败（{fileName}）：{string.Join("；", failures)}");
+    }
+
+    private static async Task DownloadSingleWithResumeAsync(
+        HttpClient client,
         string url,
         string destPath,
         RuntimeComponentKind component,
         IProgress<AssetDownloadProgress>? progress,
         double basePct,
         double spanPct,
+        TimeSpan headerTimeout,
         CancellationToken ct)
     {
         string dir = Path.GetDirectoryName(destPath)!;
@@ -416,18 +588,26 @@ public static class RuntimeAssetManager
             request.Headers.Range = new RangeHeaderValue(existingBytes, null);
         }
 
-        using HttpResponseMessage response = await Http
-            .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct)
+        // 仅对等待响应头设短超时，避免主站被墙/丢包卡死；响应体流不设总超时以支持大文件下载。
+        using var headerCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        headerCts.CancelAfter(headerTimeout);
+        using HttpResponseMessage response = await client
+            .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, headerCts.Token)
             .ConfigureAwait(false);
 
         if (response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable && existingBytes > 0)
         {
-            // 已完整下载，直接落盘。
             File.Move(partPath, destPath, overwrite: true);
             return;
         }
 
         response.EnsureSuccessStatusCode();
+
+        string? mediaType = response.Content.Headers.ContentType?.MediaType;
+        if (string.Equals(mediaType, "text/html", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException($"服务端返回了 HTML 错误页而非模型文件（Content-Type: {mediaType}）");
+        }
 
         bool append = response.StatusCode == HttpStatusCode.PartialContent && existingBytes > 0;
         if (!append)
@@ -486,10 +666,17 @@ public static class RuntimeAssetManager
             }
 
             await fs.FlushAsync(ct).ConfigureAwait(false);
+            if (received <= 0)
+            {
+                throw new InvalidDataException("下载内容为空。");
+            }
         }
 
         File.Move(partPath, destPath, overwrite: true);
     }
+
+    private static string TryGetHost(string url)
+        => Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) ? uri.Host : url;
 
     private static string FormatStatusText(string fileName, long received, long? total, double speed)
     {

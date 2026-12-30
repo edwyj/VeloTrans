@@ -7,15 +7,15 @@
 .PARAMETER Only
     all | llm | tts | ocr（默认 all）。
 .PARAMETER Mirror
-    Hy-MT3 LLM 下载源：huggingface | modelscope（默认 huggingface）。
+    下载策略：auto（默认，主站不通自动切国内镜像）| huggingface | modelscope。
 .PARAMETER Force
     已存在时强制重新下载覆盖。
 #>
 param(
     [ValidateSet("all", "llm", "tts", "ocr")]
     [string]$Only = "all",
-    [ValidateSet("huggingface", "modelscope")]
-    [string]$Mirror = "huggingface",
+    [ValidateSet("auto", "huggingface", "modelscope")]
+    [string]$Mirror = "auto",
     [switch]$Force
 )
 
@@ -24,9 +24,13 @@ $RepoRoot = Split-Path -Parent $PSScriptRoot
 $RuntimeRoot = Join-Path $RepoRoot "runtime"
 $LlamaDir = Join-Path $RuntimeRoot "llama"
 $ModelsRoot = Join-Path $RuntimeRoot "models"
+$PinnedLlamaVulkanUrl = "https://github.com/ggml-org/llama.cpp/releases/download/b13815/llama-b13815-bin-win-vulkan-x64.zip"
 
-function Download-File {
-    param([string]$Url, [string]$DestPath)
+function Download-FileFromCandidates {
+    param(
+        [string[]]$Urls,
+        [string]$DestPath
+    )
     $dir = Split-Path -Parent $DestPath
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     if ((Test-Path $DestPath) -and -not $Force) {
@@ -36,31 +40,68 @@ function Download-File {
             return
         }
     }
-    Write-Host "[Download] $Url -> $DestPath"
+
     $tmp = "$DestPath.part"
-    if (Get-Command curl.exe -ErrorAction SilentlyContinue) {
-        & curl.exe -fL --retry 3 --retry-delay 2 -o $tmp $Url
-        if ($LASTEXITCODE -ne 0) { throw "curl failed ($LASTEXITCODE) for $Url" }
-    } else {
-        Invoke-WebRequest -Uri $Url -OutFile $tmp -UseBasicParsing
+    $failures = @()
+    for ($i = 0; $i -lt $Urls.Count; $i++) {
+        $url = $Urls[$i]
+        Write-Host "[Download ($($i + 1)/$($Urls.Count))] $url -> $DestPath"
+        try {
+            if (Get-Command curl.exe -ErrorAction SilentlyContinue) {
+                $contentType = & curl.exe -fL --connect-timeout 10 --retry 2 --retry-delay 2 -C - -o $tmp -w "%{content_type}" $url
+                if ($LASTEXITCODE -ne 0) { throw "curl exit code $LASTEXITCODE" }
+                if ($contentType -match "text/html") {
+                    Remove-Item $tmp -Force -ErrorAction SilentlyContinue
+                    throw "unexpected text/html response"
+                }
+            } else {
+                Invoke-WebRequest -Uri $url -OutFile $tmp -UseBasicParsing -TimeoutSec 30
+            }
+            if (-not (Test-Path $tmp) -or (Get-Item $tmp).Length -le 0) {
+                throw "downloaded file is empty"
+            }
+            Move-Item -Path $tmp -Destination $DestPath -Force
+            return
+        } catch {
+            $failures += "$url => $($_.Exception.Message)"
+            Write-Warning "Source failed ($($i + 1)/$($Urls.Count)): $($_.Exception.Message)"
+        }
     }
-    Move-Item -Path $tmp -Destination $DestPath -Force
+
+    throw "All download sources failed for $DestPath`: $($failures -join '; ')"
+}
+
+function Get-GitHubAssetUrls {
+    param([string]$GithubUrl)
+    $proxy = "https://gh-proxy.com/$GithubUrl"
+    if ($Mirror -eq "modelscope") { return @($proxy, $GithubUrl) }
+    return @($GithubUrl, $proxy)
 }
 
 if ($Only -in @("all", "llm")) {
     # 1. llama-server.exe (Vulkan win-x64)
     $serverExe = Join-Path $LlamaDir "llama-server.exe"
     if (-not (Test-Path $serverExe) -or $Force) {
-        Write-Host "[Query] Fetching latest llama.cpp Vulkan win-x64 release..."
-        $headers = @{ "User-Agent" = "VeloTrans-Fetcher" }
-        $release = Invoke-RestMethod -Uri "https://api.github.com/repos/ggml-org/llama.cpp/releases/latest" -Headers $headers
-        $asset = $release.assets | Where-Object { $_.name -like "*bin-win-vulkan-x64.zip" } | Select-Object -First 1
-        if (-not $asset) {
-            throw "Could not find *bin-win-vulkan-x64.zip asset in llama.cpp latest release ($($release.tag_name))."
+        $githubZipUrl = $PinnedLlamaVulkanUrl
+        try {
+            Write-Host "[Query] Fetching latest llama.cpp Vulkan win-x64 release..."
+            $headers = @{ "User-Agent" = "VeloTrans-Fetcher" }
+            $releases = Invoke-RestMethod -Uri "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=10" -Headers $headers -TimeoutSec 8
+            foreach ($r in $releases) {
+                $asset = $r.assets | Where-Object { $_.name -like "*bin-win-vulkan-x64.zip" } | Select-Object -First 1
+                if ($asset -and $asset.browser_download_url) {
+                    $githubZipUrl = $asset.browser_download_url
+                    Write-Host "[Resolved] $($r.tag_name) -> $($asset.name)"
+                    break
+                }
+            }
+        } catch {
+            Write-Warning "GitHub API unavailable, using pinned release b13815: $($_.Exception.Message)"
         }
 
-        $zipPath = Join-Path $RuntimeRoot $asset.name
-        Download-File -Url $asset.browser_download_url -DestPath $zipPath
+        $zipName = Split-Path -Leaf ([System.Uri]$githubZipUrl).LocalPath
+        $zipPath = Join-Path $RuntimeRoot $zipName
+        Download-FileFromCandidates -Urls (Get-GitHubAssetUrls $githubZipUrl) -DestPath $zipPath
 
         $tmpExtract = Join-Path $RuntimeRoot "_extract_llama_tmp"
         if (Test-Path $tmpExtract) { Remove-Item $tmpExtract -Recurse -Force }
@@ -89,14 +130,17 @@ if ($Only -in @("all", "llm")) {
     Write-Host "--- llama.cpp Runtime Files ---"
     Get-ChildItem $LlamaDir -File | Select-Object Name, Length | Format-Table -AutoSize
 
-    # 2. Hy-MT3-1.8B-Q4_K_M.gguf
+    # 2. Hy-MT3-1.8B-Q4_K_M.gguf (多源自动故障转移)
     $llmTarget = Join-Path $ModelsRoot "llm\Hy-MT3-1.8B-Q4_K_M.gguf"
-    $llmUrl = if ($Mirror -eq "modelscope") {
-        "https://www.modelscope.cn/models/Tencent-Hunyuan/Hy-MT3-1.8B-GGUF/resolve/master/Hy-MT3-1.8B-Q4_K_M.gguf"
+    $hfUrl = "https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/resolve/main/Hy-MT3-1.8B-Q4_K_M.gguf"
+    $hfMirrorUrl = "https://hf-mirror.com/tencent/Hy-MT3-1.8B-GGUF/resolve/main/Hy-MT3-1.8B-Q4_K_M.gguf"
+    $msUrl = "https://www.modelscope.cn/models/Tencent-Hunyuan/Hy-MT3-1.8B-GGUF/resolve/master/Hy-MT3-1.8B-Q4_K_M.gguf"
+    $llmCandidates = if ($Mirror -eq "modelscope") {
+        @($msUrl, $hfMirrorUrl, $hfUrl)
     } else {
-        "https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/resolve/main/Hy-MT3-1.8B-Q4_K_M.gguf"
+        @($hfUrl, $msUrl, $hfMirrorUrl)
     }
-    Download-File -Url $llmUrl -DestPath $llmTarget
+    Download-FileFromCandidates -Urls $llmCandidates -DestPath $llmTarget
 
     Write-Host "--- LLM Model File ---"
     Get-Item $llmTarget | Select-Object Name, Length | Format-Table -AutoSize
@@ -110,7 +154,7 @@ if ($Only -in @("all", "tts")) {
     $kokoroMarker = Join-Path $kokoroTargetDir "model.onnx"
 
     if (-not (Test-Path $kokoroMarker) -or $Force) {
-        Download-File -Url $kokoroUrl -DestPath $kokoroArchive
+        Download-FileFromCandidates -Urls (Get-GitHubAssetUrls $kokoroUrl) -DestPath $kokoroArchive
         New-Item -ItemType Directory -Force -Path $kokoroTargetDir | Out-Null
         $tempExtract = Join-Path $ModelsRoot "tts\_extract_kokoro_tmp"
         if (Test-Path $tempExtract) { Remove-Item $tempExtract -Recurse -Force }
@@ -141,7 +185,7 @@ if ($Only -in @("all", "tts")) {
 
     $marker = Join-Path $ttsTargetDir "tts.json"
     if (-not (Test-Path $marker) -or $Force) {
-        Download-File -Url $ttsUrl -DestPath $ttsArchive
+        Download-FileFromCandidates -Urls (Get-GitHubAssetUrls $ttsUrl) -DestPath $ttsArchive
         New-Item -ItemType Directory -Force -Path $ttsTargetDir | Out-Null
         $tempExtract = Join-Path $ModelsRoot "tts\_extract_tmp"
         if (Test-Path $tempExtract) { Remove-Item $tempExtract -Recurse -Force }
@@ -178,7 +222,7 @@ if ($Only -in @("all", "ocr")) {
     )
 
     foreach ($item in $ocrFiles) {
-        Download-File -Url $item.Url -DestPath (Join-Path $ocrDir $item.Name)
+        Download-FileFromCandidates -Urls @($item.Url) -DestPath (Join-Path $ocrDir $item.Name)
     }
 
     Write-Host "--- OCR Files ---"

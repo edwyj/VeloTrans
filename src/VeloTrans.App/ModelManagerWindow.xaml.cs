@@ -30,7 +30,7 @@ public partial class ModelManagerWindow : Window
         if (isFirstRunOnboarding)
         {
             HeaderTitle.Text = "欢迎使用 VeloTrans";
-            HeaderSubtitle.Text = "尚未检测到本地离线翻译模型。请点击「一键下载全部缺失」自动配置环境（全程离线运行，支持断点续传），也可切换为国内 ModelScope 镜像。";
+            HeaderSubtitle.Text = "尚未检测到本地离线翻译模型。点击「一键下载全部缺失」即可自动配置（默认主站不通自动切换国内镜像，无需配置代理，支持断点续传）。";
         }
 
         string runtimeDir = Path.Combine(PathResolver.GetRuntimeBaseDirectory(), "runtime");
@@ -84,7 +84,12 @@ public partial class ModelManagerWindow : Window
     }
 
     private DownloadMirror SelectedMirror
-        => MirrorBox.SelectedIndex == 0 ? DownloadMirror.HuggingFace : DownloadMirror.ModelScope;
+        => MirrorBox.SelectedIndex switch
+        {
+            1 => DownloadMirror.DomesticFirst,
+            2 => DownloadMirror.OfficialFirst,
+            _ => DownloadMirror.Auto,
+        };
 
     private void SetBusy(bool busy)
     {
