@@ -23,7 +23,8 @@
 
     <!-- 文字 -->
     <SolidColorBrush x:Key="TextBrush" Color="#FF1D2129" />
-    <SolidColorBrush x:Key="MutedBrush" Color="#FF626A76" />
+    <SolidColorBrush x:Key="MutedBrush" Color="#FF525B68" />
+    <SolidColorBrush x:Key="ChipTextBrush" Color="#FF384152" />
     <SolidColorBrush x:Key="DisabledTextBrush" Color="#FFA0A7B1" />
 
     <!-- 强调与状态色（在浅底上加深以保证对比度） -->
