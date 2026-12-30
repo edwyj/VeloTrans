@@ -38,11 +38,11 @@ public sealed class SupertonicTtsEngine : ITtsEngine
     /// <summary>去噪步数：5 步在速度（RTF ≈ 0.37）与音质间更均衡。</summary>
     private const int NumSteps = 5;
 
-    /// <summary>管道里最多积压的句数（一句在播、一句已写入、一句在合成）。</summary>
-    private const int PipelineCapacity = 3;
+    /// <summary>管道里最多积压的句数（提前缓冲避免句间断流）。</summary>
+    private const int PipelineCapacity = 4;
 
     /// <summary>播放缓冲里剩余不足该时长就读取下一句，保持衔接不断音。</summary>
-    private static readonly TimeSpan BufferRefillThreshold = TimeSpan.FromMilliseconds(400);
+    private static readonly TimeSpan BufferRefillThreshold = TimeSpan.FromMilliseconds(3000);
 
     private static readonly string[] RequiredFiles =
     [
@@ -269,7 +269,8 @@ public sealed class SupertonicTtsEngine : ITtsEngine
     private async Task RunPipelineAsync(IReadOnlyList<string> sentences, Language language, CancellationTokenSource cts)
     {
         CancellationToken ct = cts.Token;
-        Channel<TtsAudioClip> channel = Channel.CreateBounded<TtsAudioClip>(new BoundedChannelOptions(PipelineCapacity)
+        Channel<(TtsAudioClip Clip, TimeSpan TrailingPause)> channel =
+            Channel.CreateBounded<(TtsAudioClip Clip, TimeSpan TrailingPause)>(new BoundedChannelOptions(PipelineCapacity)
         {
             SingleReader = true,
             SingleWriter = true,
@@ -303,14 +304,14 @@ public sealed class SupertonicTtsEngine : ITtsEngine
                 session.PreWarm(prewarmSampleRate);
             }
 
-            await foreach (TtsAudioClip clip in channel.Reader.ReadAllAsync(ct).ConfigureAwait(false))
+            await foreach ((TtsAudioClip clip, TimeSpan trailingPause) in channel.Reader.ReadAllAsync(ct).ConfigureAwait(false))
             {
                 if (clip.Samples.Length == 0)
                 {
                     continue;
                 }
 
-                session.Add(clip);
+                session.Add(clip, trailingPause);
                 await session.WaitUntilBelowAsync(ct).ConfigureAwait(false);
             }
 
@@ -329,16 +330,20 @@ public sealed class SupertonicTtsEngine : ITtsEngine
     private async Task ProduceAsync(
         IReadOnlyList<string> sentences,
         Language language,
-        ChannelWriter<TtsAudioClip> writer,
+        ChannelWriter<(TtsAudioClip Clip, TimeSpan TrailingPause)> writer,
         CancellationToken ct)
     {
         try
         {
-            foreach (string sentence in sentences)
+            for (int i = 0; i < sentences.Count; i++)
             {
                 ct.ThrowIfCancellationRequested();
+                string sentence = sentences[i];
                 TtsAudioClip clip = await SynthesizeToSamplesAsync(sentence, language, ct).ConfigureAwait(false);
-                await writer.WriteAsync(clip, ct).ConfigureAwait(false);
+                TimeSpan pause = i + 1 < sentences.Count
+                    ? SentenceSplitter.RecommendedPauseAfter(sentence)
+                    : TimeSpan.Zero;
+                await writer.WriteAsync((clip, pause), ct).ConfigureAwait(false);
             }
 
             writer.TryComplete();

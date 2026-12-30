@@ -2,19 +2,28 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using NAudio.CoreAudioApi;
 using NAudio.Wave;
+using NAudio.Wave.SampleProviders;
 
 namespace VeloTrans.Engine.Tts;
 
 /// <summary>
-/// 一段朗读专用的播放会话：WASAPI 共享模式 + 内存缓冲。所有成员线程安全；
-/// 停止之后 <see cref="Add"/> 变为空操作，保证打断后不会再出声。
-/// 通过预热静音 + 首段前导静音 + 尾部排空等待，避免声卡/蓝牙冷唤醒吞首字或截尾音。
+/// 一段朗读专用的播放会话：WASAPI 共享模式 + 内存缓冲 + 纯托管高质量重采样（匹配系统混音采样率）。
+/// 所有成员线程安全；停止之后 <see cref="Add"/> 变为空操作，保证打断后不会再出声。
+/// 通过 100 ms WASAPI 缓冲、软限幅（tanh）、首尾静音修剪与 5 ms 余弦淡入淡出，消除偶发电流杂音与拼接爆音。
 /// </summary>
 internal sealed class AudioPlaybackSession : IAsyncDisposable
 {
     internal static readonly TimeSpan DefaultLeadingSilence = TimeSpan.FromMilliseconds(280);
     internal static readonly TimeSpan MinSafetyLead = TimeSpan.FromMilliseconds(30);
-    internal static readonly TimeSpan DefaultTrailingDrain = TimeSpan.FromMilliseconds(150);
+    internal static readonly TimeSpan DefaultTrailingDrain = TimeSpan.FromMilliseconds(200);
+
+    private const int WasapiLatencyMs = 100;
+    private const int EdgeFadeMs = 5;
+    private const int KeepLeadSilenceMs = 15;
+    private const int KeepTailSilenceMs = 35;
+    private const float SilenceAmplitudeThreshold = 0.002f;
+    private const float SoftLimitKnee = 0.85f;
+    private const float SoftLimitHeadroom = 0.12f;
 
     private static readonly TimeSpan DrainPollInterval = TimeSpan.FromMilliseconds(10);
 
@@ -22,6 +31,7 @@ internal sealed class AudioPlaybackSession : IAsyncDisposable
     private readonly TimeSpan _leadingSilence;
     private readonly TimeSpan _trailingDrain;
     private readonly object _sync = new();
+    private MMDevice? _endpoint;
     private WasapiOut? _out;
     private BufferedWaveProvider? _buffer;
     private int _sampleRate;
@@ -58,15 +68,95 @@ internal sealed class AudioPlaybackSession : IAsyncDisposable
             : (int)Math.Ceiling((decimal)effective.Ticks * sampleRate / TimeSpan.TicksPerSecond);
     }
 
-    /// <summary>分配并填充 PCM float 字节缓冲（前置静音 + 限幅样本）。</summary>
-    internal static byte[] BuildPcmBytes(ReadOnlySpan<float> samples, int leadingSilenceSamples)
+    /// <summary>平滑软限幅：阈值内线性无损，超过 0.85 使用 tanh 渐近压至 0.97，避免硬削波高频杂音。</summary>
+    internal static float SoftLimitSample(float sample)
     {
-        int lead = Math.Max(0, leadingSilenceSamples);
-        byte[] bytes = new byte[(lead + samples.Length) * sizeof(float)];
-        Span<float> dst = MemoryMarshal.Cast<byte, float>(bytes.AsSpan());
+        if (!float.IsFinite(sample))
+        {
+            return 0f;
+        }
+
+        float abs = MathF.Abs(sample);
+        if (abs <= SoftLimitKnee)
+        {
+            return sample;
+        }
+
+        float limited = SoftLimitKnee + SoftLimitHeadroom * MathF.Tanh((abs - SoftLimitKnee) / SoftLimitHeadroom);
+        return MathF.CopySign(limited, sample);
+    }
+
+    /// <summary>裁去首尾过长静音（保留短呼吸余量），让句间衔接更紧凑自然。</summary>
+    internal static ReadOnlySpan<float> TrimEdgeSilence(
+        ReadOnlySpan<float> samples,
+        int sampleRate,
+        int keepLeadMs = KeepLeadSilenceMs,
+        int keepTailMs = KeepTailSilenceMs,
+        float threshold = SilenceAmplitudeThreshold)
+    {
+        if (samples.IsEmpty || sampleRate <= 0)
+        {
+            return samples;
+        }
+
+        int first = -1;
         for (int i = 0; i < samples.Length; i++)
         {
-            dst[lead + i] = Math.Clamp(samples[i], -0.99f, 0.99f);
+            if (MathF.Abs(samples[i]) >= threshold)
+            {
+                first = i;
+                break;
+            }
+        }
+
+        if (first < 0)
+        {
+            return samples;
+        }
+
+        int last = first;
+        for (int i = samples.Length - 1; i > first; i--)
+        {
+            if (MathF.Abs(samples[i]) >= threshold)
+            {
+                last = i;
+                break;
+            }
+        }
+
+        int keepLead = Math.Max(0, sampleRate * keepLeadMs / 1000);
+        int keepTail = Math.Max(0, sampleRate * keepTailMs / 1000);
+        int start = Math.Max(0, first - keepLead);
+        int end = Math.Min(samples.Length, last + 1 + keepTail);
+        return samples[start..end];
+    }
+
+    /// <summary>分配并填充 PCM float 字节缓冲（前置静音 + 软限幅样本 + 首尾余弦淡入淡出 + 句间静音）。</summary>
+    internal static byte[] BuildPcmBytes(
+        ReadOnlySpan<float> samples,
+        int leadingSilenceSamples,
+        int trailingSilenceSamples = 0,
+        int fadeSamples = 0)
+    {
+        int lead = Math.Max(0, leadingSilenceSamples);
+        int trail = Math.Max(0, trailingSilenceSamples);
+        byte[] bytes = new byte[(lead + samples.Length + trail) * sizeof(float)];
+        Span<float> dst = MemoryMarshal.Cast<byte, float>(bytes.AsSpan());
+
+        for (int i = 0; i < samples.Length; i++)
+        {
+            dst[lead + i] = SoftLimitSample(samples[i]);
+        }
+
+        if (fadeSamples > 0 && samples.Length >= 2)
+        {
+            int fade = Math.Min(fadeSamples, samples.Length / 2);
+            for (int i = 0; i < fade; i++)
+            {
+                float gain = 0.5f * (1f - MathF.Cos(MathF.PI * i / fade));
+                dst[lead + i] *= gain;
+                dst[lead + samples.Length - 1 - i] *= gain;
+            }
         }
 
         return bytes;
@@ -85,9 +175,10 @@ internal sealed class AudioPlaybackSession : IAsyncDisposable
             }
 
             BufferedWaveProvider buffer = CreateBuffer(sampleRate);
-            WasapiOut device = CreateAndStartDevice(buffer);
+            WasapiOut device = CreateAndStartDevice(buffer, out MMDevice? endpoint);
             _buffer = buffer;
             _out = device;
+            _endpoint = endpoint;
             _sampleRate = sampleRate;
             _playStartTimestamp = Stopwatch.GetTimestamp();
         }
@@ -96,9 +187,10 @@ internal sealed class AudioPlaybackSession : IAsyncDisposable
     /// <summary>兼容旧调用入口：转发至 <see cref="PreWarm"/>。</summary>
     public void EnsureDevice(int sampleRate) => PreWarm(sampleRate);
 
-    public void Add(TtsAudioClip clip)
+    public void Add(TtsAudioClip clip, TimeSpan trailingPause = default)
     {
         WasapiOut? staleDevice = null;
+        MMDevice? staleEndpoint = null;
         lock (_sync)
         {
             if (_stopped || clip.Samples.Length == 0 || clip.SampleRate <= 0)
@@ -109,7 +201,9 @@ internal sealed class AudioPlaybackSession : IAsyncDisposable
             if (_buffer is not null && _sampleRate != clip.SampleRate)
             {
                 staleDevice = _out;
+                staleEndpoint = _endpoint;
                 _out = null;
+                _endpoint = null;
                 _buffer.ClearBuffer();
                 _buffer = null;
                 _sampleRate = 0;
@@ -117,18 +211,30 @@ internal sealed class AudioPlaybackSession : IAsyncDisposable
                 _firstClipAdded = false;
             }
 
+            ReadOnlySpan<float> trimmed = TrimEdgeSilence(clip.Samples, clip.SampleRate);
+            if (trimmed.IsEmpty)
+            {
+                trimmed = clip.Samples;
+            }
+
+            int fadeSamples = Math.Min(clip.SampleRate * EdgeFadeMs / 1000, trimmed.Length / 4);
+            int trailSamples = trailingPause > TimeSpan.Zero
+                ? (int)Math.Round(trailingPause.TotalSeconds * clip.SampleRate)
+                : 0;
+
             if (_buffer is null)
             {
                 int leadSamples = ComputeLeadingSilenceSamples(
                     clip.SampleRate, _leadingSilence, TimeSpan.Zero, MinSafetyLead);
-                byte[] bytes = BuildPcmBytes(clip.Samples, leadSamples);
+                byte[] bytes = BuildPcmBytes(trimmed, leadSamples, trailSamples, fadeSamples);
 
                 BufferedWaveProvider buffer = CreateBuffer(clip.SampleRate);
                 buffer.AddSamples(bytes, 0, bytes.Length);
-                WasapiOut device = CreateAndStartDevice(buffer);
+                WasapiOut device = CreateAndStartDevice(buffer, out MMDevice? endpoint);
 
                 _buffer = buffer;
                 _out = device;
+                _endpoint = endpoint;
                 _sampleRate = clip.SampleRate;
                 _playStartTimestamp = Stopwatch.GetTimestamp();
                 _firstClipAdded = true;
@@ -140,21 +246,21 @@ internal sealed class AudioPlaybackSession : IAsyncDisposable
                     : TimeSpan.Zero;
                 int leadSamples = ComputeLeadingSilenceSamples(
                     clip.SampleRate, _leadingSilence, elapsed, MinSafetyLead);
-                byte[] bytes = BuildPcmBytes(clip.Samples, leadSamples);
+                byte[] bytes = BuildPcmBytes(trimmed, leadSamples, trailSamples, fadeSamples);
 
                 _buffer.AddSamples(bytes, 0, bytes.Length);
                 _firstClipAdded = true;
             }
             else
             {
-                byte[] bytes = BuildPcmBytes(clip.Samples, 0);
+                byte[] bytes = BuildPcmBytes(trimmed, 0, trailSamples, fadeSamples);
                 _buffer.AddSamples(bytes, 0, bytes.Length);
             }
         }
 
-        if (staleDevice is not null)
+        if (staleDevice is not null || staleEndpoint is not null)
         {
-            _ = Task.Run(() => DisposeDevice(staleDevice));
+            _ = Task.Run(() => DisposeDevice(staleDevice, staleEndpoint));
         }
     }
 
@@ -169,12 +275,52 @@ internal sealed class AudioPlaybackSession : IAsyncDisposable
         };
     }
 
-    private static WasapiOut CreateAndStartDevice(BufferedWaveProvider buffer)
+    private static WasapiOut CreateAndStartDevice(BufferedWaveProvider buffer, out MMDevice? endpoint)
     {
+        endpoint = null;
+        MMDevice? mmDevice = null;
         WasapiOut? device = null;
         try
         {
-            device = new WasapiOut(AudioClientShareMode.Shared, true, 30);
+            try
+            {
+                using var enumerator = new MMDeviceEnumerator();
+                mmDevice = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+                WaveFormat mixFormat = mmDevice.AudioClient.MixFormat;
+
+                if (mixFormat.Channels is 1 or 2)
+                {
+                    ISampleProvider provider = buffer.ToSampleProvider();
+                    if (mixFormat.SampleRate > 0 && mixFormat.SampleRate != buffer.WaveFormat.SampleRate)
+                    {
+                        provider = new WdlResamplingSampleProvider(provider, mixFormat.SampleRate);
+                    }
+
+                    if (mixFormat.Channels == 2)
+                    {
+                        provider = new MonoToStereoSampleProvider(provider);
+                    }
+
+                    device = new WasapiOut(mmDevice, AudioClientShareMode.Shared, true, WasapiLatencyMs);
+                    device.Init(provider.ToWaveProvider());
+                    device.Play();
+                    endpoint = mmDevice;
+                    return device;
+                }
+
+                mmDevice.Dispose();
+                mmDevice = null;
+            }
+            catch (Exception ex)
+            {
+                device?.Dispose();
+                device = null;
+                mmDevice?.Dispose();
+                mmDevice = null;
+                Trace.WriteLine($"[VeloTrans] 托管重采样初始化失败，回退默认 WASAPI：{ex.Message}");
+            }
+
+            device = new WasapiOut(AudioClientShareMode.Shared, true, WasapiLatencyMs);
             device.Init(buffer);
             device.Play();
             return device;
@@ -182,6 +328,7 @@ internal sealed class AudioPlaybackSession : IAsyncDisposable
         catch (Exception ex)
         {
             device?.Dispose();
+            mmDevice?.Dispose();
             throw new TtsPlaybackException($"无法打开音频设备：{ex.Message}", ex);
         }
     }
@@ -231,6 +378,7 @@ internal sealed class AudioPlaybackSession : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         WasapiOut? device;
+        MMDevice? endpoint;
         lock (_sync)
         {
             if (_stopped)
@@ -240,38 +388,55 @@ internal sealed class AudioPlaybackSession : IAsyncDisposable
 
             _stopped = true;
             device = _out;
+            endpoint = _endpoint;
             _out = null;
+            _endpoint = null;
             _buffer?.ClearBuffer();
             _buffer = null;
             _sampleRate = 0;
             _playStartTimestamp = 0;
         }
 
-        if (device is not null)
+        if (device is not null || endpoint is not null)
         {
             // Stop 会等待渲染线程退出，放到线程池，避免在调用方线程上同步阻塞。
-            await Task.Run(() => DisposeDevice(device)).ConfigureAwait(false);
+            await Task.Run(() => DisposeDevice(device, endpoint)).ConfigureAwait(false);
         }
     }
 
-    private static void DisposeDevice(WasapiOut device)
+    private static void DisposeDevice(WasapiOut? device, MMDevice? endpoint)
     {
-        try
+        if (device is not null)
         {
-            device.Stop();
-        }
-        catch (Exception ex)
-        {
-            Trace.WriteLine($"[VeloTrans] 停止音频播放异常（忽略）：{ex.Message}");
+            try
+            {
+                device.Stop();
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine($"[VeloTrans] 停止音频播放异常（忽略）：{ex.Message}");
+            }
+
+            try
+            {
+                device.Dispose();
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine($"[VeloTrans] 释放音频设备异常（忽略）：{ex.Message}");
+            }
         }
 
-        try
+        if (endpoint is not null)
         {
-            device.Dispose();
-        }
-        catch (Exception ex)
-        {
-            Trace.WriteLine($"[VeloTrans] 释放音频设备异常（忽略）：{ex.Message}");
+            try
+            {
+                endpoint.Dispose();
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine($"[VeloTrans] 释放音频终端异常（忽略）：{ex.Message}");
+            }
         }
     }
 }

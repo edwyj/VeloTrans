@@ -78,6 +78,24 @@ public class SentenceSplitterTests
 
         Assert.Equal(["今天天气很好。"], SentenceSplitter.SplitForStreaming("今天天气很好。"));
     }
+
+    [Fact]
+    public void SplitForStreaming_NormalSentenceWithComma_StaysUnbrokenForFluency()
+    {
+        string text = "你好，欢迎使用这款极轻量的本地桌面翻译工具。";
+        Assert.Equal([text], SentenceSplitter.SplitForStreaming(text));
+    }
+
+    [Fact]
+    public void SentenceSplitter_RecommendedPauseAfter_DistinguishesClauseAndSentenceEnders()
+    {
+        Assert.Equal(TimeSpan.FromMilliseconds(75), SentenceSplitter.RecommendedPauseAfter("你好，"));
+        Assert.Equal(TimeSpan.FromMilliseconds(75), SentenceSplitter.RecommendedPauseAfter("Hello,"));
+        Assert.Equal(TimeSpan.FromMilliseconds(160), SentenceSplitter.RecommendedPauseAfter("你好。"));
+        Assert.Equal(TimeSpan.FromMilliseconds(160), SentenceSplitter.RecommendedPauseAfter("「終わった！」"));
+        Assert.Equal(TimeSpan.FromMilliseconds(110), SentenceSplitter.RecommendedPauseAfter("没有标点"));
+        Assert.Equal(TimeSpan.Zero, SentenceSplitter.RecommendedPauseAfter("   "));
+    }
 }
 
 public class SupertonicTtsEngineTests
@@ -313,11 +331,64 @@ public class AudioPlaybackSessionTests
             Assert.Equal(0f, floats[i]);
         }
 
-        Assert.Equal(-0.99f, floats[4]);
+        Assert.InRange(floats[4], -0.97f, -0.85f);
         Assert.Equal(-0.5f, floats[5]);
         Assert.Equal(0.0f, floats[6]);
         Assert.Equal(0.25f, floats[7]);
-        Assert.Equal(0.99f, floats[8]);
+        Assert.InRange(floats[8], 0.85f, 0.97f);
+    }
+
+    [Fact]
+    public void SoftLimitSample_LinearBelowThreshold_CompressesPeaks_ZeroesNonFinite()
+    {
+        Assert.Equal(0f, AudioPlaybackSession.SoftLimitSample(float.NaN));
+        Assert.Equal(0f, AudioPlaybackSession.SoftLimitSample(float.PositiveInfinity));
+        Assert.Equal(0.85f, AudioPlaybackSession.SoftLimitSample(0.85f));
+        Assert.Equal(-0.85f, AudioPlaybackSession.SoftLimitSample(-0.85f));
+        Assert.InRange(AudioPlaybackSession.SoftLimitSample(1.2f), 0.85f, 0.97f);
+        Assert.InRange(AudioPlaybackSession.SoftLimitSample(-3.0f), -0.97f, -0.85f);
+        Assert.True(AudioPlaybackSession.SoftLimitSample(1.5f) > AudioPlaybackSession.SoftLimitSample(1.0f));
+    }
+
+    [Fact]
+    public void TrimEdgeSilence_RemovesExcessSilenceWhilePreservingMargins()
+    {
+        // 1000 Hz sample rate -> 1 sample == 1 ms.
+        float[] samples = new float[300];
+        for (int i = 120; i < 180; i++)
+        {
+            samples[i] = 0.25f;
+        }
+
+        ReadOnlySpan<float> trimmed = AudioPlaybackSession.TrimEdgeSilence(
+            samples, sampleRate: 1000, keepLeadMs: 15, keepTailMs: 35, threshold: 0.002f);
+
+        // Expect [120-15 .. 179+1+35) = [105 .. 215) => 110 samples.
+        Assert.Equal(110, trimmed.Length);
+        Assert.Equal(0.25f, trimmed[15]);
+        Assert.Equal(0.25f, trimmed[74]);
+    }
+
+    [Fact]
+    public void BuildPcmBytes_WithFadeAndTrailingSilence_RampsEdgesSmoothlyToZero()
+    {
+        float[] input = Enumerable.Repeat(0.5f, 100).ToArray();
+        byte[] bytes = AudioPlaybackSession.BuildPcmBytes(
+            input, leadingSilenceSamples: 2, trailingSilenceSamples: 3, fadeSamples: 10);
+
+        Assert.Equal((2 + 100 + 3) * sizeof(float), bytes.Length);
+        Span<float> floats = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(bytes.AsSpan());
+
+        Assert.Equal(0f, floats[0]);
+        Assert.Equal(0f, floats[1]);
+        Assert.Equal(0f, floats[2]); // fade-in starts at 0
+        Assert.True(floats[7] > 0f && floats[7] < 0.5f);
+        Assert.Equal(0.5f, floats[50]); // middle untouched
+        Assert.True(floats[96] > 0f && floats[96] < 0.5f);
+        Assert.Equal(0f, floats[101]); // fade-out ends at 0
+        Assert.Equal(0f, floats[102]);
+        Assert.Equal(0f, floats[103]);
+        Assert.Equal(0f, floats[104]);
     }
 }
 

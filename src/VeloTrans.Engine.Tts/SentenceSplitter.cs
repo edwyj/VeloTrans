@@ -76,8 +76,8 @@ public static class SentenceSplitter
 
         string first = sentences[0];
         bool hasCjk = ContainsCjkOrKana(first);
-        int triggerLength = hasCjk ? 18 : 45;
-        int minLeadLength = hasCjk ? 8 : 18;
+        int triggerLength = hasCjk ? 32 : 80;
+        int minLeadLength = hasCjk ? 10 : 28;
         if (first.Length <= triggerLength)
         {
             return sentences;
@@ -112,6 +112,39 @@ public static class SentenceSplitter
         }
 
         return result;
+    }
+
+    /// <summary>根据句尾标点推荐与下一句之间的自然停顿时长。</summary>
+    public static TimeSpan RecommendedPauseAfter(string? sentence)
+    {
+        if (string.IsNullOrWhiteSpace(sentence))
+        {
+            return TimeSpan.Zero;
+        }
+
+        ReadOnlySpan<char> trimmed = sentence.AsSpan().Trim();
+        for (int i = trimmed.Length - 1; i >= 0; i--)
+        {
+            char c = trimmed[i];
+            if (IsCloser(c))
+            {
+                continue;
+            }
+
+            if (ClauseSeparators.IndexOf(c) >= 0)
+            {
+                return TimeSpan.FromMilliseconds(75);
+            }
+
+            if (IsEnder(c))
+            {
+                return TimeSpan.FromMilliseconds(160);
+            }
+
+            break;
+        }
+
+        return TimeSpan.FromMilliseconds(110);
     }
 
     private const string ClauseSeparators = "，,、；;：:";

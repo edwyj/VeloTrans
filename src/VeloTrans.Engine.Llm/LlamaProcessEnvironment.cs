@@ -40,6 +40,16 @@ public static class LlamaProcessEnvironment
             : $"{baseDir};{existing}";
     }
 
+    /// <summary>
+    /// 禁用 ggml-vulkan 的 Host-Visible VRAM（ReBAR）直映分配，改用标准 Device-Local 显存 + Staging，
+    /// 避免 Windows WDDM 在桌面显存半满时将 ReBAR 权重页换出到系统内存导致推理速度暴跌 10 倍以上。
+    /// </summary>
+    public static void ConfigureVulkanGpuEnvironment(ProcessStartInfo startInfo)
+    {
+        ArgumentNullException.ThrowIfNull(startInfo);
+        startInfo.Environment["GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM"] = "1";
+    }
+
     private static bool StartsWithDirectory(string pathValue, string normalizedDir)
     {
         if (string.IsNullOrEmpty(pathValue))

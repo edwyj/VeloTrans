@@ -223,4 +223,14 @@ public class LlamaProcessEnvironmentTests
 
         Assert.Equal(@"C:\Apps\VeloTrans\;C:\Windows\System32", startInfo.Environment["PATH"]);
     }
+
+    [Fact]
+    public void ConfigureVulkanGpuEnvironment_DisablesHostVisibleVidmem()
+    {
+        var startInfo = new System.Diagnostics.ProcessStartInfo();
+
+        LlamaProcessEnvironment.ConfigureVulkanGpuEnvironment(startInfo);
+
+        Assert.Equal("1", startInfo.Environment["GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM"]);
+    }
 }

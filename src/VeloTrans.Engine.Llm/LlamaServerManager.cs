@@ -562,6 +562,8 @@ public sealed class LlamaServerManager : ILlmEngine
             string? selectedVulkanDevice = null;
             if (decision.Backend == ExecutionBackend.Gpu)
             {
+                LlamaProcessEnvironment.ConfigureVulkanGpuEnvironment(startInfo);
+
                 using var probeCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 probeCts.CancelAfter(TimeSpan.FromSeconds(5));
                 try

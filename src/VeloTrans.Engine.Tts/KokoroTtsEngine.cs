@@ -16,10 +16,11 @@ namespace VeloTrans.Engine.Tts;
 /// </summary>
 public sealed class KokoroTtsEngine : ITtsEngine
 {
-    private const int NumThreads = 8;
     private const string Provider = "cpu";
-    private const int PipelineCapacity = 3;
-    private static readonly TimeSpan BufferRefillThreshold = TimeSpan.FromMilliseconds(400);
+    private const int PipelineCapacity = 4;
+    private static readonly TimeSpan BufferRefillThreshold = TimeSpan.FromMilliseconds(3000);
+
+    internal static int ResolveNumThreads() => Math.Clamp(Environment.ProcessorCount / 2, 2, 8);
 
     // Kokoro v1.1-zh 官方音色索引：0 = af_maple（美式女声），3 = zf_001（中文女声）。
     internal const int DefaultEnglishSpeakerId = 0;
@@ -286,7 +287,8 @@ public sealed class KokoroTtsEngine : ITtsEngine
     private async Task RunPipelineAsync(IReadOnlyList<string> sentences, Language language, CancellationTokenSource cts)
     {
         CancellationToken ct = cts.Token;
-        Channel<TtsAudioClip> channel = Channel.CreateBounded<TtsAudioClip>(new BoundedChannelOptions(PipelineCapacity)
+        Channel<(TtsAudioClip Clip, TimeSpan TrailingPause)> channel =
+            Channel.CreateBounded<(TtsAudioClip Clip, TimeSpan TrailingPause)>(new BoundedChannelOptions(PipelineCapacity)
         {
             SingleReader = true,
             SingleWriter = true,
@@ -319,14 +321,14 @@ public sealed class KokoroTtsEngine : ITtsEngine
                 session.PreWarm(prewarmSampleRate);
             }
 
-            await foreach (TtsAudioClip clip in channel.Reader.ReadAllAsync(ct).ConfigureAwait(false))
+            await foreach ((TtsAudioClip clip, TimeSpan trailingPause) in channel.Reader.ReadAllAsync(ct).ConfigureAwait(false))
             {
                 if (clip.Samples.Length == 0)
                 {
                     continue;
                 }
 
-                session.Add(clip);
+                session.Add(clip, trailingPause);
                 await session.WaitUntilBelowAsync(ct).ConfigureAwait(false);
             }
 
@@ -344,16 +346,20 @@ public sealed class KokoroTtsEngine : ITtsEngine
     private async Task ProduceAsync(
         IReadOnlyList<string> sentences,
         Language language,
-        ChannelWriter<TtsAudioClip> writer,
+        ChannelWriter<(TtsAudioClip Clip, TimeSpan TrailingPause)> writer,
         CancellationToken ct)
     {
         try
         {
-            foreach (string sentence in sentences)
+            for (int i = 0; i < sentences.Count; i++)
             {
                 ct.ThrowIfCancellationRequested();
+                string sentence = sentences[i];
                 TtsAudioClip clip = await SynthesizeToSamplesAsync(sentence, language, ct).ConfigureAwait(false);
-                await writer.WriteAsync(clip, ct).ConfigureAwait(false);
+                TimeSpan pause = i + 1 < sentences.Count
+                    ? SentenceSplitter.RecommendedPauseAfter(sentence)
+                    : TimeSpan.Zero;
+                await writer.WriteAsync((clip, pause), ct).ConfigureAwait(false);
             }
 
             writer.TryComplete();
@@ -662,7 +668,7 @@ public sealed class KokoroTtsEngine : ITtsEngine
         {
             Model = new OfflineTtsModelConfig
             {
-                NumThreads = NumThreads,
+                NumThreads = ResolveNumThreads(),
                 Provider = Provider,
                 Debug = 0,
                 Kokoro = new OfflineTtsKokoroModelConfig
