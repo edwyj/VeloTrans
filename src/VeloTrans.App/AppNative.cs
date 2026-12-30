@@ -103,6 +103,28 @@ internal static class AppNative
         }
     }
 
+    /// <summary>获取当前鼠标光标的物理屏幕坐标。</summary>
+    public static bool TryGetCursorPos(out int x, out int y)
+    {
+        if (GetCursorPos(out POINT pt))
+        {
+            x = pt.X;
+            y = pt.Y;
+            return true;
+        }
+
+        x = 0;
+        y = 0;
+        return false;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT
+    {
+        public int X;
+        public int Y;
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     private struct MARGINS
     {
@@ -111,6 +133,10 @@ internal static class AppNative
         public int cyTopHeight;
         public int cyBottomHeight;
     }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetCursorPos(out POINT lpPoint);
 
     [DllImport("user32.dll")]
     private static extern short GetAsyncKeyState(int vKey);

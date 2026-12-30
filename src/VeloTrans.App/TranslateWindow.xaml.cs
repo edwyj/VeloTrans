@@ -88,6 +88,14 @@ public partial class TranslateWindow : Wpf.Window
     private bool _preferCollapseSource;
     private bool _sourceCollapsedNow;
     private bool _acrylicEnabled;
+    private bool _isResizing;
+    private int _dragStartCursorX;
+    private int _dragStartCursorY;
+    private double _dragStartDpiX = 1.0;
+    private double _dragStartDpiY = 1.0;
+    private double _dragStartWidth;
+    private double _dragStartOutputHeight;
+    private double _dragStartSourceHeight;
 
     private EngineStatusSnapshot _engineStatus = EngineStatusSnapshot.Initial;
     private TranslateSessionState? _sessionState;
@@ -239,6 +247,7 @@ public partial class TranslateWindow : Wpf.Window
         ApplyEngineStatus(_engineStatus);
         UpdateSpeakButtons();
         UpdateMergeButtonStyle();
+        UpdateCopyButtonsForTheme();
     }
 
     /// <summary>预热：移到屏幕外不激活地显示一次再隐藏（兼容无 AllowsTransparency 的 Win11 Acrylic 窗口）。</summary>
@@ -279,6 +288,7 @@ public partial class TranslateWindow : Wpf.Window
     public void ShowForInput()
     {
         _sourceCollapsedNow = false;
+        ResetManualBoxHeights();
         UpdateSourceCollapseVisual();
         UpdateOutputVisibility();
         ShowCore(hint: null, isError: false, brushKey: null, focusInput: true);
@@ -289,6 +299,7 @@ public partial class TranslateWindow : Wpf.Window
     {
         ArgumentNullException.ThrowIfNull(hint);
         _sourceCollapsedNow = false;
+        ResetManualBoxHeights();
         UpdateSourceCollapseVisual();
         UpdateOutputVisibility();
         ShowCore(hint, isError: false, brushKey: MutedBrush, focusInput: true);
@@ -312,6 +323,7 @@ public partial class TranslateWindow : Wpf.Window
 
         _ocrPendingActive = false;
         _sourceCollapsedNow = _preferCollapseSource;
+        ResetManualBoxHeights();
         StopSpeaking();
         ResetMergeState();
         _session.Cancel();
@@ -340,6 +352,7 @@ public partial class TranslateWindow : Wpf.Window
 
         _ocrPendingActive = true;
         _sourceCollapsedNow = _preferCollapseSource;
+        ResetManualBoxHeights();
         StopSpeaking();
         ResetMergeState();
         _session.Cancel();
@@ -710,7 +723,7 @@ public partial class TranslateWindow : Wpf.Window
 
     private void HandleGlobalMouseDown(int screenPxX, int screenPxY)
     {
-        if (_detached || !IsVisible)
+        if (_detached || !IsVisible || _isResizing)
         {
             return;
         }
@@ -833,29 +846,95 @@ public partial class TranslateWindow : Wpf.Window
     {
         StopSpeaking();
         ResetMergeState();
+        ResetManualBoxHeights();
         SourceTextBox.Clear();
         OutputTextBox.Clear();
         UpdateOutputVisibility();
         SourceTextBox.Focus();
     }
 
+    private void ResizeThumb_DragStarted(object sender, WpfPrimitives.DragStartedEventArgs e)
+    {
+        _isResizing = AppNative.TryGetCursorPos(out _dragStartCursorX, out _dragStartCursorY);
+        Wpf.DpiScale dpi = WpfMedia.VisualTreeHelper.GetDpi(this);
+        _dragStartDpiX = dpi.DpiScaleX > 0 ? dpi.DpiScaleX : 1.0;
+        _dragStartDpiY = dpi.DpiScaleY > 0 ? dpi.DpiScaleY : 1.0;
+        _dragStartWidth = ActualWidth > 0 ? ActualWidth : Width;
+        _dragStartOutputHeight = OutputTextBox.ActualHeight > 0 ? OutputTextBox.ActualHeight : OutputTextBox.MinHeight;
+        _dragStartSourceHeight = SourceTextBox.ActualHeight > 0 ? SourceTextBox.ActualHeight : SourceTextBox.MinHeight;
+    }
+
+    private bool TryGetDragDeltaDip(out double dx, out double dy)
+    {
+        if (!_isResizing || !AppNative.TryGetCursorPos(out int cx, out int cy))
+        {
+            dx = 0;
+            dy = 0;
+            return false;
+        }
+
+        dx = (cx - _dragStartCursorX) / _dragStartDpiX;
+        dy = (cy - _dragStartCursorY) / _dragStartDpiY;
+        return true;
+    }
+
     private void RightResizeThumb_DragDelta(object sender, WpfPrimitives.DragDeltaEventArgs e)
     {
-        Width = ClampWidth(Width + e.HorizontalChange);
+        if (TryGetDragDeltaDip(out double dx, out _))
+        {
+            Width = ClampWidth(_dragStartWidth + dx);
+        }
+    }
+
+    private void BottomResizeThumb_DragDelta(object sender, WpfPrimitives.DragDeltaEventArgs e)
+    {
+        if (TryGetDragDeltaDip(out _, out double dy))
+        {
+            ApplyVerticalResize(dy);
+        }
     }
 
     private void CornerResizeThumb_DragDelta(object sender, WpfPrimitives.DragDeltaEventArgs e)
     {
-        Width = ClampWidth(Width + e.HorizontalChange);
+        if (TryGetDragDeltaDip(out double dx, out double dy))
+        {
+            Width = ClampWidth(_dragStartWidth + dx);
+            ApplyVerticalResize(dy);
+        }
+    }
+
+    private void ApplyVerticalResize(double dy)
+    {
         if (OutputSection.Visibility == Wpf.Visibility.Visible)
         {
-            OutputTextBox.MaxHeight = ClampOutputMaxHeight(OutputTextBox.MaxHeight + e.VerticalChange);
+            double targetH = Math.Clamp(_dragStartOutputHeight + dy, 56, MaxOutputMaxHeight);
+            OutputTextBox.Height = targetH;
+            OutputTextBox.MaxHeight = ClampOutputMaxHeight(Math.Max(targetH, MinOutputMaxHeight));
+        }
+        else
+        {
+            double targetSrcH = Math.Clamp(_dragStartSourceHeight + dy, 56, 360);
+            SourceTextBox.Height = targetSrcH;
+            SourceTextBox.MaxHeight = Math.Max(150, targetSrcH);
         }
     }
 
     private void ResizeThumb_DragCompleted(object sender, WpfPrimitives.DragCompletedEventArgs e)
     {
+        _isResizing = false;
         SizePreferenceChanged?.Invoke(Math.Round(Width), Math.Round(OutputTextBox.MaxHeight));
+    }
+
+    private void CornerResizeThumb_MouseDoubleClick(object sender, WpfInput.MouseButtonEventArgs e)
+    {
+        ResetManualBoxHeights();
+    }
+
+    private void ResetManualBoxHeights()
+    {
+        OutputTextBox.ClearValue(Wpf.FrameworkElement.HeightProperty);
+        SourceTextBox.ClearValue(Wpf.FrameworkElement.HeightProperty);
+        SourceTextBox.MaxHeight = 150;
     }
 
     private static double ClampWidth(double width)
@@ -1009,19 +1088,62 @@ public partial class TranslateWindow : Wpf.Window
         }
     }
 
+    private static void ResetChipButtonVisual(WpfControls.Button button)
+    {
+        button.ClearValue(WpfControls.Control.BackgroundProperty);
+        button.ClearValue(WpfControls.Control.ForegroundProperty);
+    }
+
     private void UpdateSpeakButtons()
     {
         bool srcSpeaking = _speakSide == SpeakSide.Source;
         SpeakSourceGlyph.Text = srcSpeaking ? "\uE71A" : "\uE767";
         SpeakSourceLabel.Text = srcSpeaking ? "停止" : "朗读";
-        SpeakSourceButton.Background = BrushOf(srcSpeaking ? ActiveChipBrush : ChipBrush);
-        SpeakSourceButton.Foreground = BrushOf(srcSpeaking ? AccentBrush : MutedBrush);
+        if (srcSpeaking)
+        {
+            SpeakSourceButton.Background = BrushOf(ActiveChipBrush);
+            SpeakSourceButton.Foreground = BrushOf(AccentBrush);
+        }
+        else
+        {
+            ResetChipButtonVisual(SpeakSourceButton);
+        }
 
         bool outSpeaking = _speakSide == SpeakSide.Output;
         SpeakOutputGlyph.Text = outSpeaking ? "\uE71A" : "\uE767";
         SpeakOutputLabel.Text = outSpeaking ? "停止" : "朗读";
-        SpeakOutputButton.Background = BrushOf(outSpeaking ? ActiveChipBrush : ChipBrush);
-        SpeakOutputButton.Foreground = BrushOf(outSpeaking ? AccentBrush : MutedBrush);
+        if (outSpeaking)
+        {
+            SpeakOutputButton.Background = BrushOf(ActiveChipBrush);
+            SpeakOutputButton.Foreground = BrushOf(AccentBrush);
+        }
+        else
+        {
+            ResetChipButtonVisual(SpeakOutputButton);
+        }
+    }
+
+    private void UpdateCopyButtonsForTheme()
+    {
+        if (_copySourceFlashTimer.IsEnabled)
+        {
+            CopySourceButton.Background = BrushOf(SuccessChipBrush);
+            CopySourceButton.Foreground = BrushOf(GpuBrush);
+        }
+        else
+        {
+            ResetChipButtonVisual(CopySourceButton);
+        }
+
+        if (_copyOutputFlashTimer.IsEnabled)
+        {
+            CopyOutputButton.Background = BrushOf(SuccessChipBrush);
+            CopyOutputButton.Foreground = BrushOf(GpuBrush);
+        }
+        else
+        {
+            ResetChipButtonVisual(CopyOutputButton);
+        }
     }
 
     private void CopyToClipboard(string text, bool isSource)
@@ -1065,8 +1187,7 @@ public partial class TranslateWindow : Wpf.Window
         _copySourceFlashTimer.Stop();
         CopySourceGlyph.Text = "\uE8C8";
         CopySourceLabel.Text = "复制";
-        CopySourceButton.Background = BrushOf(ChipBrush);
-        CopySourceButton.Foreground = BrushOf(MutedBrush);
+        ResetChipButtonVisual(CopySourceButton);
     }
 
     private void OnCopyOutputFlashTick(object? sender, EventArgs e)
@@ -1074,8 +1195,7 @@ public partial class TranslateWindow : Wpf.Window
         _copyOutputFlashTimer.Stop();
         CopyOutputGlyph.Text = "\uE8C8";
         CopyOutputLabel.Text = "复制译文";
-        CopyOutputButton.Background = BrushOf(ChipBrush);
-        CopyOutputButton.Foreground = BrushOf(MutedBrush);
+        ResetChipButtonVisual(CopyOutputButton);
     }
 
     private void MergeLinesButton_Click(object sender, Wpf.RoutedEventArgs e)
@@ -1115,8 +1235,15 @@ public partial class TranslateWindow : Wpf.Window
     {
         bool merged = _rawBeforeMerge is not null;
         MergeLinesLabel.Text = merged ? "恢复换行" : "合并换行";
-        MergeLinesButton.Background = BrushOf(merged ? ActiveChipBrush : ChipBrush);
-        MergeLinesButton.Foreground = BrushOf(merged ? AccentBrush : MutedBrush);
+        if (merged)
+        {
+            MergeLinesButton.Background = BrushOf(ActiveChipBrush);
+            MergeLinesButton.Foreground = BrushOf(AccentBrush);
+        }
+        else
+        {
+            ResetChipButtonVisual(MergeLinesButton);
+        }
     }
 
     private void ApplySourceTextProgrammatically(string text)

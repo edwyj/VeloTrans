@@ -263,6 +263,21 @@ public class RuntimeAssetManagerTests
         }
     }
 
+    [Fact]
+    public void FormatStatusText_IncludesActiveHostAndSpeed()
+    {
+        string text = RuntimeAssetManager.FormatStatusText(
+            "Hy-MT3-1.8B-Q4_K_M.gguf",
+            "modelscope.cn",
+            10L * 1024 * 1024,
+            100L * 1024 * 1024,
+            10.2 * 1024 * 1024);
+
+        Assert.Contains("modelscope.cn · ", text);
+        Assert.Contains("MB/s", text);
+        Assert.Contains("Hy-MT3-1.8B-Q4_K_M.gguf", text);
+    }
+
     private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)

@@ -620,6 +620,7 @@ public static class RuntimeAssetManager
         string dir = Path.GetDirectoryName(destPath)!;
         Directory.CreateDirectory(dir);
         string fileName = Path.GetFileName(destPath);
+        string host = TryGetHost(url);
         string partPath = destPath + ".part";
 
         long existingBytes = File.Exists(partPath) ? new FileInfo(partPath).Length : 0;
@@ -699,7 +700,7 @@ public static class RuntimeAssetManager
                         totalBytes,
                         speed,
                         basePct + spanPct * frac,
-                        FormatStatusText(fileName, received, totalBytes, speed)));
+                        FormatStatusText(fileName, host, received, totalBytes, speed)));
 
                     lastReportBytes = received;
                     lastReportMs = elapsedMs;
@@ -719,13 +720,14 @@ public static class RuntimeAssetManager
     private static string TryGetHost(string url)
         => Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) ? uri.Host : url;
 
-    private static string FormatStatusText(string fileName, long received, long? total, double speed)
+    public static string FormatStatusText(string fileName, string host, long received, long? total, double speed)
     {
         string recText = FormatBytes(received);
         string speedText = $"{FormatBytes((long)Math.Max(0, speed))}/s";
+        string meta = string.IsNullOrEmpty(host) ? speedText : $"{host} · {speedText}";
         return total is > 0
-            ? $"正在下载 {fileName}：{recText} / {FormatBytes(total.Value)}（{speedText}）"
-            : $"正在下载 {fileName}：{recText}（{speedText}）";
+            ? $"正在下载 {fileName}：{recText} / {FormatBytes(total.Value)}（{meta}）"
+            : $"正在下载 {fileName}：{recText}（{meta}）";
     }
 
     private static string FormatBytes(long bytes)

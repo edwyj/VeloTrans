@@ -212,12 +212,25 @@ $installerPath = $null
 if (-not $SkipInstaller) {
     $iscc = Find-Iscc
     if ($iscc -and (Test-Path $issPath)) {
-        $installerPath = Join-Path $distRoot "VeloTrans-Setup-$appVersion-x64.exe"
-        if (Test-Path $installerPath) { Remove-Item $installerPath -Force }
-        Write-Host "==> Building Inno Setup installer via $iscc..."
-        & $iscc "/DMyAppVersion=$appVersion" "/DPublishDir=$liteDir" "/DOutputDir=$distRoot" $issPath
-        if ($LASTEXITCODE -ne 0) {
-            throw "ISCC failed with exit code $LASTEXITCODE"
+        $installerName = "VeloTrans-Setup-$appVersion-x64.exe"
+        $installerPath = Join-Path $distRoot $installerName
+        $isccStage = Join-Path $env:TEMP ("velotrans-iscc-" + [guid]::NewGuid().ToString("N"))
+        New-Item -ItemType Directory -Path $isccStage -Force | Out-Null
+        try {
+            Write-Host "==> Building Inno Setup installer via $iscc (staging in $isccStage)..."
+            & $iscc "/DMyAppVersion=$appVersion" "/DPublishDir=$liteDir" "/DOutputDir=$isccStage" $issPath
+            if ($LASTEXITCODE -ne 0) {
+                throw "ISCC failed with exit code $LASTEXITCODE"
+            }
+            $stagedInstaller = Join-Path $isccStage $installerName
+            if (-not (Test-Path $stagedInstaller)) {
+                throw "Expected staged installer not found: $stagedInstaller"
+            }
+            Copy-Item -Path $stagedInstaller -Destination $installerPath -Force
+        } finally {
+            if (Test-Path $isccStage) {
+                Remove-Item $isccStage -Recurse -Force -ErrorAction SilentlyContinue
+            }
         }
     } else {
         Write-Host "==> [Skip] Inno Setup (ISCC.exe) not found; skipping installer generation."
