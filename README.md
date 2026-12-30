@@ -40,14 +40,14 @@ VeloTrans 专为解决传统桌面翻译软件「**UI 过重、响应慢、划�
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/assets/preview-dark.jpg" alt="VeloTrans 深色主题预览" />
+      <img src="docs/assets/preview-dark.png" alt="VeloTrans 深色主题预览（英 → 中）" />
       <br />
-      <sub><strong>深色主题</strong> · Win11 原生 Acrylic 毛玻璃 + GPU 状态徽章</sub>
+      <sub><strong>深色主题</strong> · 英 → 中 · Win11 原生 Acrylic 毛玻璃</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/assets/preview-light.jpg" alt="VeloTrans 浅色主题预览" />
+      <img src="docs/assets/preview-light.png" alt="VeloTrans 浅色主题预览（日 → 中）" />
       <br />
-      <sub><strong>浅色主题</strong> · 自动跟随系统深浅色切换</sub>
+      <sub><strong>浅色主题</strong> · 日 → 中 · 自动跟随系统深浅色切换</sub>
     </td>
   </tr>
 </table>

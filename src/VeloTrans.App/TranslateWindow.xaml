@@ -19,9 +19,9 @@
                 WindowStartupLocation="CenterScreen"
                 UseLayoutRounding="True"
                 SnapsToDevicePixels="True"
-                TextOptions.TextFormattingMode="Display"
+                TextOptions.TextFormattingMode="Ideal"
                 TextOptions.TextRenderingMode="ClearType"
-                FontFamily="Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI"
+                FontFamily="Segoe UI Variable Text, Segoe UI, Microsoft YaHei"
                 FontSize="13">
 
     <shell:WindowChrome.WindowChrome>
@@ -218,8 +218,8 @@
 
         <!-- 译文展示区（更大字号与行距，与原文区同底色及细边框） -->
         <Style x:Key="OutputCardTextBox" TargetType="{x:Type TextBox}" BasedOn="{StaticResource SourceCardTextBox}">
-            <Setter Property="FontSize" Value="14.5" />
-            <Setter Property="TextBlock.LineHeight" Value="23" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="TextBlock.LineHeight" Value="24" />
             <Setter Property="Padding" Value="10,9" />
             <Setter Property="IsReadOnly" Value="True" />
             <Setter Property="IsReadOnlyCaretVisible" Value="False" />
@@ -324,6 +324,7 @@
                 BorderThickness="1"
                 CornerRadius="12"
                 Padding="14,10,14,12"
+                RenderOptions.ClearTypeHint="Enabled"
                 TextElement.Foreground="{DynamicResource TextBrush}">
             <Border.RenderTransform>
                 <TranslateTransform x:Name="CardSlideTransform" Y="0" />

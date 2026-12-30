@@ -51,7 +51,7 @@ english.AutoStartTask=Start VeloTrans automatically when Windows starts
 english.StartupGroup=Startup:
 english.RemoveDataPrompt=Do you also want to remove your VeloTrans settings and downloaded offline models?
 chinesesimplified.AutoStartTask=开机自动启动 VeloTrans
-chinesesimplified.StartupGroup=启动项:
+chinesesimplified.StartupGroup=启动项：
 chinesesimplified.RemoveDataPrompt=是否同时删除 VeloTrans 的本地配置及已下载的离线模型？
 
 [Tasks]

@@ -84,7 +84,7 @@ internal sealed class TrayController : IDisposable
         _ocrItem.Click += (_, _) => ScreenshotOcrRequested?.Invoke();
         UpdateHotkeyHints(inputPopupHotkey, selectionHotkey, screenshotOcrHotkey);
 
-        WpfControls.MenuItem modelsItem = new() { Header = "离线模型管理…" };
+        WpfControls.MenuItem modelsItem = new() { Header = "模型管理…" };
         modelsItem.Click += (_, _) => ModelManagerRequested?.Invoke();
 
         WpfControls.MenuItem settingsItem = new() { Header = "设置…" };
@@ -105,11 +105,13 @@ internal sealed class TrayController : IDisposable
                 _openItem,
                 _selectionItem,
                 _ocrItem,
+                new WpfControls.Separator(),
                 deviceModeItem,
                 releaseItem,
                 new WpfControls.Separator(),
                 modelsItem,
                 settingsItem,
+                new WpfControls.Separator(),
                 exitItem,
             },
         };

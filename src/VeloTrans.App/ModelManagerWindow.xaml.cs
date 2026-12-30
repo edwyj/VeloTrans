@@ -17,21 +17,18 @@ namespace VeloTrans.App;
 public partial class ModelManagerWindow : Window
 {
     private readonly AppConfig _config;
+    private readonly bool _isFirstRunOnboarding;
     private CancellationTokenSource? _downloadCts;
     private bool _isDownloading;
+    private bool _allReady;
 
     public event Action? AssetsUpdated;
 
     public ModelManagerWindow(AppConfig config, bool isFirstRunOnboarding = false)
     {
         _config = config ?? throw new ArgumentNullException(nameof(config));
+        _isFirstRunOnboarding = isFirstRunOnboarding;
         InitializeComponent();
-
-        if (isFirstRunOnboarding)
-        {
-            HeaderTitle.Text = "欢迎使用 VeloTrans";
-            HeaderSubtitle.Text = "尚未检测到本地离线翻译模型。点击「一键下载全部缺失」即可自动配置（默认主站不通自动切换国内镜像，无需配置代理，支持断点续传）。";
-        }
 
         string runtimeDir = Path.Combine(PathResolver.GetRuntimeBaseDirectory(), "runtime");
         DataDirText.Text = runtimeDir;
@@ -50,8 +47,42 @@ public partial class ModelManagerWindow : Window
         }
 
         bool anyMissing = statuses.Any(s => !s.IsReady);
-        DownloadAllButton.IsEnabled = !_isDownloading && anyMissing;
-        DownloadAllButton.Content = anyMissing ? "一键下载全部缺失" : "全部组件已就绪";
+        _allReady = !anyMissing;
+
+        if (_isFirstRunOnboarding && anyMissing)
+        {
+            HeaderTitle.Text = "欢迎使用 VeloTrans";
+            HeaderSubtitle.Text = "使用前需下载本地模型（完成后全程离线运行，支持断点续传与镜像自动切换）。";
+            CloseButton.Visibility = Visibility.Visible;
+            DownloadAllButton.Visibility = Visibility.Visible;
+            DownloadAllButton.IsEnabled = !_isDownloading;
+            DownloadAllButton.Content = "一键下载全部";
+        }
+        else if (_isFirstRunOnboarding)
+        {
+            HeaderTitle.Text = "准备就绪";
+            HeaderSubtitle.Text = "所有本地模型均已就绪，现在可以关闭此窗口，使用快捷键开始翻译。";
+            CloseButton.Visibility = Visibility.Collapsed;
+            DownloadAllButton.Visibility = Visibility.Visible;
+            DownloadAllButton.IsEnabled = !_isDownloading;
+            DownloadAllButton.Content = "开始使用";
+        }
+        else if (anyMissing)
+        {
+            HeaderTitle.Text = "模型管理";
+            HeaderSubtitle.Text = "部分本地模型尚未下载，可单独下载或点击下方一键补齐（支持断点续传与镜像自动切换）。";
+            CloseButton.Visibility = Visibility.Visible;
+            DownloadAllButton.Visibility = Visibility.Visible;
+            DownloadAllButton.IsEnabled = !_isDownloading;
+            DownloadAllButton.Content = "一键下载缺失";
+        }
+        else
+        {
+            HeaderTitle.Text = "模型管理";
+            HeaderSubtitle.Text = "所有本地模型均已就绪，均可离线运行。如需修复文件，可点击对应项的「重新下载」。";
+            CloseButton.Visibility = Visibility.Visible;
+            DownloadAllButton.Visibility = Visibility.Collapsed;
+        }
     }
 
     private void ApplyComponentStatus(ComponentStatus status)
@@ -173,6 +204,12 @@ public partial class ModelManagerWindow : Window
 
     private async void DownloadAllButton_Click(object sender, RoutedEventArgs e)
     {
+        if (_allReady)
+        {
+            Close();
+            return;
+        }
+
         List<RuntimeComponentKind> missing = RuntimeAssetManager.InspectStatus(_config)
             .Where(s => !s.IsReady)
             .Select(s => s.Kind)

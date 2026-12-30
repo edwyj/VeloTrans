@@ -282,21 +282,21 @@ public static class RuntimeAssetManager
         [
             new ComponentStatus(
                 RuntimeComponentKind.Llm,
-                "核心翻译引擎（LLM）",
+                "翻译引擎（LLM）",
                 "llama.cpp Vulkan 后端 + 腾讯混元 Hy-MT3-1.8B-Q4_K_M",
                 "约 1.18 GB",
                 llmMissing.Count == 0,
                 llmMissing.Count == 0 ? "已就绪" : $"缺少：{string.Join("、", llmMissing)}"),
             new ComponentStatus(
                 RuntimeComponentKind.Tts,
-                "离线语音朗读（TTS）",
+                "语音朗读（TTS）",
                 "Kokoro v1.1 FP32（中/英，24 kHz）+ Supertonic 3（日文）",
                 "约 530 MB",
                 ttsMissing.Count == 0,
                 ttsMissing.Count == 0 ? "已就绪" : $"缺少：{string.Join("、", ttsMissing)}"),
             new ComponentStatus(
                 RuntimeComponentKind.Ocr,
-                "离线截图识别（OCR）",
+                "截图识别（OCR）",
                 "PP-OCRv6 多语种模型（中 / 英 / 日）",
                 "约 28 MB",
                 ocrMissing.Count == 0,

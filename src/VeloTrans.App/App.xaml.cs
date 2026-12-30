@@ -566,6 +566,7 @@ public partial class App : Wpf.Application
         {
             // 不设 Owner：浮窗会临时置顶抢前台，被它拥有的窗口会跟着置顶。
             var window = new SettingsWindow { Commit = CommitSettings };
+            _theme?.AttachTitleBar(window);
             window.RecordingChanged += paused => _hotkeyBinder?.SetPaused(paused);
             window.ModelManagerRequested += () => OpenModelManager(isFirstRunOnboarding: false);
             // 录制中途直接关窗时焦点事件不保证送达：这里兜底恢复全局热键。
@@ -611,6 +612,7 @@ public partial class App : Wpf.Application
         if (_modelManager is null)
         {
             var window = new ModelManagerWindow(_config, isFirstRunOnboarding);
+            _theme?.AttachTitleBar(window);
             window.AssetsUpdated += () =>
             {
                 _ = Task.Run(async () =>

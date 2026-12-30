@@ -148,6 +148,41 @@ public sealed class ThemeManager : IDisposable
         SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
     }
 
+    /// <summary>
+    /// 让标准标题栏窗口的 DWM 深浅色模式跟随当前主题（含实时切换），窗口关闭时自动解绑。
+    /// </summary>
+    public void AttachTitleBar(Wpf.Window window)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+
+        void ApplyTitleBar()
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            nint hwnd = new Wpf.Interop.WindowInteropHelper(window).Handle;
+            if (hwnd != 0)
+            {
+                AppNative.SetImmersiveDarkMode(hwnd, EffectiveTheme == AppTheme.Dark);
+            }
+        }
+
+        void OnSourceInitialized(object? sender, EventArgs e) => ApplyTitleBar();
+        void OnClosed(object? sender, EventArgs e)
+        {
+            window.SourceInitialized -= OnSourceInitialized;
+            window.Closed -= OnClosed;
+            ThemeChanged -= ApplyTitleBar;
+        }
+
+        window.SourceInitialized += OnSourceInitialized;
+        window.Closed += OnClosed;
+        ThemeChanged += ApplyTitleBar;
+        ApplyTitleBar();
+    }
+
     private static bool IsSystemPreference(string preference)
         => ResolveEffectiveTheme(preference, true) != ResolveEffectiveTheme(preference, false);
 

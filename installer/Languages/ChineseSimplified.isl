@@ -8,10 +8,6 @@
 LanguageName=简体中文
 LanguageID=$0804
 LanguageCodePage=936
-DialogFontName=Microsoft YaHei UI
-DialogFontSize=9
-WelcomeFontName=Microsoft YaHei UI
-WelcomeFontSize=14
 
 [Messages]
 

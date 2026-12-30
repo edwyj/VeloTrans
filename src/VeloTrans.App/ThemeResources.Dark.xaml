@@ -29,6 +29,7 @@
 
     <!-- 强调与状态色 -->
     <SolidColorBrush x:Key="AccentBrush" Color="#FF6CB6FF" />
+    <SolidColorBrush x:Key="AccentButtonBrush" Color="#FF2F6FD4" />
     <SolidColorBrush x:Key="GpuBrush" Color="#FF7EE2A8" />
     <SolidColorBrush x:Key="CpuBrush" Color="#FF8AB4F8" />
     <SolidColorBrush x:Key="WarnBrush" Color="#FFF5C26B" />
