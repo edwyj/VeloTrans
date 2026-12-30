@@ -213,6 +213,7 @@ public class ConfigAndPathResolverTests
     }
 
     [Fact]
+    [Trait("Category", "Integration")]
     public void ResolvePath_FromTestOutput_WalksUpToRepoRuntime()
     {
         // 测试输出目录位于仓库内（tests/VeloTrans.Tests/bin/...），本身没有 runtime/

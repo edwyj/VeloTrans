@@ -112,6 +112,7 @@ public class SupertonicTtsEngineTests
     }
 
     [Fact]
+    [Trait("Category", "Integration")]
     public async Task SynthesizeToSamplesAsync_AllLanguages_ProduceNonSilentAudioAndCleanDispose()
     {
         string? modelDir = FindModelDir();
@@ -146,6 +147,7 @@ public class SupertonicTtsEngineTests
     }
 }
 
+[Trait("Category", "Integration")]
 public class MultilingualTtsEngineTests
 {
     private static string? FindModelDir(string relativeSubPath, string markerFile)
@@ -339,6 +341,72 @@ public class EnglishOovPreprocessorTests
     }
 
     [Fact]
+    public void BundledLexicons_ExistAndUseValidMisakiPhonemesWithoutModels()
+    {
+        HashSet<string> validTokens =
+        [
+            "ˈ", "ˌ", "A", "ɑ", "æ", "b", "ɔ", "d", "ð", "ʤ", "ᵊ", "ə", "ɛ", "ɜ", "f", "ɡ", "h",
+            "i", "I", "ɪ", "ᵻ", "j", "k", "l", "m", "n", "ŋ", "O", "p", "ɹ", "ɾ", "s", "ʃ", "t",
+            "ʧ", "u", "ʊ", "v", "ʌ", "w", "W", "Y", "z", "ʒ", "ʔ", "θ",
+        ];
+
+        string? techLexPath = EnglishOovPreprocessor.FindBundledTechLexiconPath();
+        Assert.NotNull(techLexPath);
+        ValidateLexiconFile(techLexPath!, validTokens, requireQqPrefix: false, minEntries: 150);
+
+        string? syllableLexPath = EnglishOovPreprocessor.FindBundledSyllableLexiconPath();
+        Assert.NotNull(syllableLexPath);
+        ValidateLexiconFile(syllableLexPath!, validTokens, requireQqPrefix: true, minEntries: 500);
+    }
+
+    private static void ValidateLexiconFile(
+        string path,
+        HashSet<string> validTokens,
+        bool requireQqPrefix,
+        int minEntries)
+    {
+        Assert.True(File.Exists(path), $"Lexicon missing: {path}");
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        var invalidEntries = new List<string>();
+        int entryCount = 0;
+
+        foreach (string line in File.ReadLines(path, System.Text.Encoding.UTF8))
+        {
+            if (string.IsNullOrWhiteSpace(line))
+            {
+                continue;
+            }
+
+            string[] parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            Assert.True(parts.Length >= 2, $"Invalid lexicon line: {line}");
+
+            string key = parts[0];
+            if (requireQqPrefix)
+            {
+                Assert.StartsWith("qq", key);
+                Assert.True(key.Length >= 3, $"Key '{key}' too short.");
+            }
+
+            Assert.All(key, c => Assert.True(c is >= 'a' and <= 'z', $"Non-lowercase-alpha key '{key}'."));
+            Assert.True(keys.Add(key), $"Duplicate key '{key}' in {Path.GetFileName(path)}.");
+
+            for (int i = 1; i < parts.Length; i++)
+            {
+                if (!validTokens.Contains(parts[i]))
+                {
+                    invalidEntries.Add($"{key}: '{parts[i]}' (U+{(int)parts[i][0]:X4})");
+                }
+            }
+
+            entryCount++;
+        }
+
+        Assert.True(entryCount >= minEntries, $"Expected >= {minEntries} entries in {Path.GetFileName(path)}, got {entryCount}.");
+        Assert.True(invalidEntries.Count == 0, $"Invalid phonemes found in {Path.GetFileName(path)}:\n{string.Join('\n', invalidEntries)}");
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
     public void BundledTechLexicon_AllEntriesUseValidKokoroTokensAndLowercaseKeys()
     {
         string? kokoroDir = FindKokoroDir();
@@ -445,6 +513,7 @@ public class EnglishOovPreprocessorTests
     }
 
     [Fact]
+    [Trait("Category", "Integration")]
     public async Task Kokoro_EndToEnd_TechProperNounsAndAcronyms_ProduceSubstantialAudio()
     {
         string? kokoroDir = FindKokoroDir();
@@ -483,6 +552,7 @@ public class EnglishOovPreprocessorTests
     }
 
     [Fact]
+    [Trait("Category", "Integration")]
     public void BundledSyllableLexicon_AllEntriesUseValidKokoroTokensAndQqPrefix()
     {
         string? kokoroDir = FindKokoroDir();
@@ -538,6 +608,7 @@ public class EnglishOovPreprocessorTests
     }
 
     [Fact]
+    [Trait("Category", "Integration")]
     public void Normalize_PronounceableProperNouns_GuessedAsSyllablesNotSpelledOut()
     {
         string? kokoroDir = FindKokoroDir();

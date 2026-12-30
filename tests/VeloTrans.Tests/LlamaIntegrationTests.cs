@@ -15,6 +15,7 @@ namespace VeloTrans.Tests;
 /// 同一个类内的测试串行执行，避免多个 llama-server 同时抢 CPU / 显存。
 /// </summary>
 [Collection("LlamaIntegration")]
+[Trait("Category", "Integration")]
 public sealed class LlamaIntegrationTests
 {
     private static readonly string ServerPath = PathResolver.ResolvePath(new LlmConfig().ServerPath);

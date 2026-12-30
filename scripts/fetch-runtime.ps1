@@ -1,20 +1,29 @@
 ﻿<#
 .SYNOPSIS
-    下载 VeloTrans 所需的开源离线模型（TTS: Kokoro v1.1 FP32 中/英 + Supertonic 3 int8 日文, OCR: PP-OCRv6 多语言）。
+    下载 VeloTrans 所需的开源离线运行时与模型：
+    - LLM: llama.cpp (Vulkan win-x64) + Hy-MT3-1.8B-Q4_K_M.gguf
+    - TTS: Kokoro v1.1 FP32 (中/英) + Supertonic 3 int8 (日文)
+    - OCR: PP-OCRv6 多语言
 .PARAMETER Only
-    all | tts | ocr（默认 all）。
+    all | llm | tts | ocr（默认 all）。
+.PARAMETER Mirror
+    Hy-MT3 LLM 下载源：huggingface | modelscope（默认 huggingface）。
 .PARAMETER Force
     已存在时强制重新下载覆盖。
 #>
 param(
-    [ValidateSet("all", "tts", "ocr")]
+    [ValidateSet("all", "llm", "tts", "ocr")]
     [string]$Only = "all",
+    [ValidateSet("huggingface", "modelscope")]
+    [string]$Mirror = "huggingface",
     [switch]$Force
 )
 
 $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent $PSScriptRoot
-$ModelsRoot = Join-Path $RepoRoot "runtime\models"
+$RuntimeRoot = Join-Path $RepoRoot "runtime"
+$LlamaDir = Join-Path $RuntimeRoot "llama"
+$ModelsRoot = Join-Path $RuntimeRoot "models"
 
 function Download-File {
     param([string]$Url, [string]$DestPath)
@@ -36,6 +45,61 @@ function Download-File {
         Invoke-WebRequest -Uri $Url -OutFile $tmp -UseBasicParsing
     }
     Move-Item -Path $tmp -Destination $DestPath -Force
+}
+
+if ($Only -in @("all", "llm")) {
+    # 1. llama-server.exe (Vulkan win-x64)
+    $serverExe = Join-Path $LlamaDir "llama-server.exe"
+    if (-not (Test-Path $serverExe) -or $Force) {
+        Write-Host "[Query] Fetching latest llama.cpp Vulkan win-x64 release..."
+        $headers = @{ "User-Agent" = "VeloTrans-Fetcher" }
+        $release = Invoke-RestMethod -Uri "https://api.github.com/repos/ggml-org/llama.cpp/releases/latest" -Headers $headers
+        $asset = $release.assets | Where-Object { $_.name -like "*bin-win-vulkan-x64.zip" } | Select-Object -First 1
+        if (-not $asset) {
+            throw "Could not find *bin-win-vulkan-x64.zip asset in llama.cpp latest release ($($release.tag_name))."
+        }
+
+        $zipPath = Join-Path $RuntimeRoot $asset.name
+        Download-File -Url $asset.browser_download_url -DestPath $zipPath
+
+        $tmpExtract = Join-Path $RuntimeRoot "_extract_llama_tmp"
+        if (Test-Path $tmpExtract) { Remove-Item $tmpExtract -Recurse -Force }
+        New-Item -ItemType Directory -Force -Path $tmpExtract | Out-Null
+
+        Write-Host "[Extract] $zipPath"
+        Expand-Archive -Path $zipPath -DestinationPath $tmpExtract -Force
+
+        New-Item -ItemType Directory -Force -Path $LlamaDir | Out-Null
+        $binDir = Get-ChildItem $tmpExtract -Recurse -Filter "llama-server.exe" | Select-Object -First 1 | ForEach-Object { $_.Directory.FullName }
+        if (-not $binDir) {
+            throw "llama-server.exe not found inside extracted archive $zipPath"
+        }
+
+        Copy-Item (Join-Path $binDir "llama-server.exe") -Destination $LlamaDir -Force
+        Get-ChildItem $binDir -Filter "*.dll" | ForEach-Object {
+            Copy-Item $_.FullName -Destination $LlamaDir -Force
+        }
+
+        Remove-Item $tmpExtract -Recurse -Force
+        Remove-Item $zipPath -Force -ErrorAction SilentlyContinue
+    } else {
+        Write-Host "[Skip] llama-server.exe already exists at $serverExe"
+    }
+
+    Write-Host "--- llama.cpp Runtime Files ---"
+    Get-ChildItem $LlamaDir -File | Select-Object Name, Length | Format-Table -AutoSize
+
+    # 2. Hy-MT3-1.8B-Q4_K_M.gguf
+    $llmTarget = Join-Path $ModelsRoot "llm\Hy-MT3-1.8B-Q4_K_M.gguf"
+    $llmUrl = if ($Mirror -eq "modelscope") {
+        "https://www.modelscope.cn/models/Tencent-Hunyuan/Hy-MT3-1.8B-GGUF/resolve/master/Hy-MT3-1.8B-Q4_K_M.gguf"
+    } else {
+        "https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/resolve/main/Hy-MT3-1.8B-Q4_K_M.gguf"
+    }
+    Download-File -Url $llmUrl -DestPath $llmTarget
+
+    Write-Host "--- LLM Model File ---"
+    Get-Item $llmTarget | Select-Object Name, Length | Format-Table -AutoSize
 }
 
 if ($Only -in @("all", "tts")) {
@@ -120,3 +184,5 @@ if ($Only -in @("all", "ocr")) {
     Write-Host "--- OCR Files ---"
     Get-ChildItem $ocrDir -File | Select-Object Name, Length | Format-Table -AutoSize
 }
+
+Write-Host "Done."

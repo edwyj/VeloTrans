@@ -138,6 +138,7 @@ public class RapidOcrEngineTests
     }
 
     [Fact]
+    [Trait("Category", "Integration")]
     public async Task RecognizeAsync_MultilingualImages_RecognizeAndDisposeCleanly()
     {
         string? modelDir = FindOcrModelDir();
