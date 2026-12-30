@@ -61,6 +61,57 @@ if (Test-Path $bundledV5) {
     }
 }
 
+function Copy-VcRuntimeDlls {
+    param([string]$Destination)
+    $mandatory = @(
+        "vcruntime140.dll",
+        "vcruntime140_1.dll",
+        "msvcp140.dll",
+        "msvcp140_1.dll"
+    )
+    $optional = @(
+        "msvcp140_2.dll",
+        "msvcp140_atomic_wait.dll",
+        "concrt140.dll"
+    )
+    $searchDirs = @()
+    if ([System.Environment]::Is64BitProcess) {
+        $searchDirs += (Join-Path $env:SystemRoot "System32")
+    } else {
+        $searchDirs += (Join-Path $env:SystemRoot "Sysnative")
+    }
+    $vsBase = "C:\Program Files\Microsoft Visual Studio"
+    if (Test-Path $vsBase) {
+        $vsRedist = Get-ChildItem -Path $vsBase -Directory -Filter "Microsoft.VC*.CRT" -Recurse -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match 'Redist.*MSVC.*\\x64\\Microsoft\.VC.*\.CRT$' } |
+            Sort-Object FullName -Descending |
+            Select-Object -ExpandProperty FullName
+        if ($vsRedist) {
+            $searchDirs += $vsRedist
+        }
+    }
+
+    foreach ($dll in ($mandatory + $optional)) {
+        $found = $null
+        foreach ($dir in $searchDirs) {
+            $candidate = Join-Path $dir $dll
+            if (Test-Path $candidate) {
+                $found = $candidate
+                break
+            }
+        }
+        if ($found) {
+            Copy-Item -Path $found -Destination (Join-Path $Destination $dll) -Force
+            Write-Host "    Bundled $dll (from $found)"
+        } elseif ($mandatory -contains $dll) {
+            throw "Required x64 VC++ runtime DLL not found: $dll (searched: $($searchDirs -join ', '))"
+        }
+    }
+}
+
+Write-Host "==> Bundling app-local x64 VC++ runtime DLLs..."
+Copy-VcRuntimeDlls -Destination $liteDir
+
 Write-Host "==> Copying portable config template, portable.flag, and runtime fetcher into lite package..."
 Copy-Item (Join-Path $repoRoot "config.example.json") (Join-Path $liteDir "config.example.json") -Force
 New-Item -ItemType File -Path (Join-Path $liteDir "portable.flag") -Force | Out-Null
@@ -122,6 +173,10 @@ if (-not $SkipFull) {
         "VeloTrans.App.exe",
         "config.example.json",
         "portable.flag",
+        "vcruntime140.dll",
+        "vcruntime140_1.dll",
+        "msvcp140.dll",
+        "msvcp140_1.dll",
         "runtime\llama\llama-server.exe",
         "runtime\models\llm\Hy-MT3-1.8B-Q4_K_M.gguf",
         "runtime\models\tts\kokoro-multi-lang-v1_1\model.onnx",

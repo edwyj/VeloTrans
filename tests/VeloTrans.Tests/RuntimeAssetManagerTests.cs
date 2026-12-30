@@ -238,6 +238,31 @@ public class RuntimeAssetManagerTests
         }
     }
 
+    [Fact]
+    public void CopyBundledVcRuntimeDlls_CopiesOnlyKnownRuntimeDlls()
+    {
+        string src = TempDir();
+        string dst = TempDir();
+        try
+        {
+            File.WriteAllText(Path.Combine(src, "vcruntime140.dll"), "vc1");
+            File.WriteAllText(Path.Combine(src, "msvcp140.dll"), "ms1");
+            File.WriteAllText(Path.Combine(src, "unrelated.dll"), "skip");
+
+            int copied = RuntimeAssetManager.CopyBundledVcRuntimeDlls(src, dst);
+
+            Assert.Equal(2, copied);
+            Assert.True(File.Exists(Path.Combine(dst, "vcruntime140.dll")));
+            Assert.True(File.Exists(Path.Combine(dst, "msvcp140.dll")));
+            Assert.False(File.Exists(Path.Combine(dst, "unrelated.dll")));
+        }
+        finally
+        {
+            Directory.Delete(src, recursive: true);
+            Directory.Delete(dst, recursive: true);
+        }
+    }
+
     private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)

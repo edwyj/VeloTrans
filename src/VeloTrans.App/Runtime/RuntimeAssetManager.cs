@@ -95,6 +95,46 @@ public static class RuntimeAssetManager
         "lexicon-zh.txt",
     ];
 
+    /// <summary>需要随应用程序一起分发的 x64 Microsoft VC++ 运行库 DLL 列表。</summary>
+    public static readonly string[] BundledVcRuntimeDlls =
+    [
+        "vcruntime140.dll",
+        "vcruntime140_1.dll",
+        "msvcp140.dll",
+        "msvcp140_1.dll",
+        "msvcp140_2.dll",
+        "msvcp140_atomic_wait.dll",
+        "concrt140.dll",
+    ];
+
+    /// <summary>将源目录中存在的应用本地 VC++ 运行库 DLL 复制到目标目录，返回实际复制数量。</summary>
+    public static int CopyBundledVcRuntimeDlls(string sourceDir, string targetDir)
+    {
+        ArgumentNullException.ThrowIfNull(sourceDir);
+        ArgumentNullException.ThrowIfNull(targetDir);
+
+        Directory.CreateDirectory(targetDir);
+        if (!Directory.Exists(sourceDir))
+        {
+            return 0;
+        }
+
+        int copied = 0;
+        foreach (string dll in BundledVcRuntimeDlls)
+        {
+            string src = Path.Combine(sourceDir, dll);
+            if (!File.Exists(src))
+            {
+                continue;
+            }
+
+            File.Copy(src, Path.Combine(targetDir, dll), overwrite: true);
+            copied++;
+        }
+
+        return copied;
+    }
+
     private static readonly HttpClient Http = CreateHttpClient();
 
     private static HttpClient CreateHttpClient()
@@ -404,6 +444,7 @@ public static class RuntimeAssetManager
             {
                 File.Copy(dll, Path.Combine(llamaDir, Path.GetFileName(dll)), overwrite: true);
             }
+            CopyBundledVcRuntimeDlls(AppContext.BaseDirectory, llamaDir);
         }
         finally
         {

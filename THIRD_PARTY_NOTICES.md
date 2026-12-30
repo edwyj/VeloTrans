@@ -11,6 +11,7 @@ VeloTrans 本身以 [MIT License](LICENSE) 开源。项目依赖的第三方库�
 | **Kokoro-82M v1.1-zh** | https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh | Apache-2.0 | 默认中/英离线 TTS（24 kHz，FP32，103 音色） |
 | **Supertonic 3** | https://github.com/k2-fsa/sherpa-onnx | Apache-2.0 | 日文离线 TTS（44.1 kHz，int8） |
 | **PP-OCRv6 / RapidOCR** | https://github.com/RapidAI/RapidOCR | Apache-2.0 | 离线多语种文字识别模型（中/英/日） |
+| **Microsoft Visual C++ Redistributable (x64)** | https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files | Microsoft Visual Studio License Terms | 应用本地 `vcruntime140*.dll` / `msvcp140*.dll` 运行时，确保纯净 Windows 无需单独安装运行库 |
 
 ## 主要 .NET NuGet 依赖
 

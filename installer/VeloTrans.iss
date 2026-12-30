@@ -39,13 +39,24 @@ WizardStyle=modern
 AppMutex=Local\VeloTrans.App.Instance
 CloseApplications=force
 RestartApplications=no
+ShowLanguageDialog=no
+LanguageDetectionMethod=uilanguage
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "chinesesimplified"; MessagesFile: "Languages\ChineseSimplified.isl"
+
+[CustomMessages]
+english.AutoStartTask=Start VeloTrans automatically when Windows starts
+english.StartupGroup=Startup:
+english.RemoveDataPrompt=Do you also want to remove your VeloTrans settings and downloaded offline models?
+chinesesimplified.AutoStartTask=开机自动启动 VeloTrans
+chinesesimplified.StartupGroup=启动项:
+chinesesimplified.RemoveDataPrompt=是否同时删除 VeloTrans 的本地配置及已下载的离线模型？
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
-Name: "autostart"; Description: "Start VeloTrans automatically when Windows starts"; GroupDescription: "Startup:"; Flags: unchecked
+Name: "autostart"; Description: "{cm:AutoStartTask}"; GroupDescription: "{cm:StartupGroup}"; Flags: unchecked
 
 [Files]
 Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "portable.flag,config.json"
@@ -72,7 +83,7 @@ begin
     DataDir := ExpandConstant('{localappdata}\VeloTrans');
     if DirExists(DataDir) then
     begin
-      if MsgBox('Do you also want to remove your VeloTrans settings and downloaded offline models?' + #13#10 + #13#10 + DataDir, mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+      if MsgBox(ExpandConstant('{cm:RemoveDataPrompt}') + #13#10 + #13#10 + DataDir, mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
       begin
         DelTree(DataDir, True, True, True);
       end;

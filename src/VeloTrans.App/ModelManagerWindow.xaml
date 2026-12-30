@@ -5,9 +5,9 @@
                 xmlns:primitives="clr-namespace:System.Windows.Controls.Primitives;assembly=PresentationFramework"
                 Title="VeloTrans 离线模型管理"
                 Width="560"
-                Height="520"
-                MinWidth="500"
-                MinHeight="460"
+                Height="576"
+                MinWidth="520"
+                MinHeight="500"
                 WindowStartupLocation="CenterScreen"
                 ResizeMode="CanMinimize"
                 UseLayoutRounding="True"
@@ -16,16 +16,95 @@
                 FontFamily="Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI"
                 FontSize="12.5"
                 Background="{DynamicResource PopupBrush}"
-                Foreground="{DynamicResource TextBrush}">
+                Foreground="{DynamicResource TextBrush}"
+                FocusManager.FocusedElement="{Binding ElementName=PageRoot}">
 
     <windows:Window.Resources>
+        <!-- 极简圆角细滚动条（无箭头按钮，与 TranslateWindow 一致） -->
+        <Style x:Key="ScrollThumbStyle" TargetType="{x:Type primitives:Thumb}">
+            <Setter Property="OverridesDefaultStyle" Value="True" />
+            <Setter Property="IsTabStop" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type primitives:Thumb}">
+                        <Border x:Name="ThumbBd"
+                                CornerRadius="3"
+                                Background="{DynamicResource ScrollThumbBrush}"
+                                Margin="1,2" />
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ThumbBd" Property="Background" Value="{DynamicResource ScrollThumbHoverBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsDragging" Value="True">
+                                <Setter TargetName="ThumbBd" Property="Background" Value="{DynamicResource ScrollThumbHoverBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style TargetType="{x:Type primitives:ScrollBar}">
+            <Setter Property="OverridesDefaultStyle" Value="True" />
+            <Setter Property="Stylus.IsFlicksEnabled" Value="False" />
+            <Setter Property="Width" Value="7" />
+            <Setter Property="MinWidth" Value="7" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type primitives:ScrollBar}">
+                        <Grid Background="Transparent">
+                            <primitives:Track x:Name="PART_Track" IsDirectionReversed="True">
+                                <primitives:Track.Thumb>
+                                    <primitives:Thumb Style="{StaticResource ScrollThumbStyle}" />
+                                </primitives:Track.Thumb>
+                            </primitives:Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 圆角胶囊进度条 -->
+        <Style x:Key="PillProgressBar" TargetType="{x:Type ProgressBar}">
+            <Setter Property="Height" Value="6" />
+            <Setter Property="Minimum" Value="0" />
+            <Setter Property="Maximum" Value="100" />
+            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="Background" Value="{DynamicResource ChipBrush}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type ProgressBar}">
+                        <Border x:Name="PART_Track"
+                                CornerRadius="3"
+                                Background="{TemplateBinding Background}"
+                                SnapsToDevicePixels="True"
+                                ClipToBounds="True">
+                            <Border x:Name="PART_Indicator"
+                                    HorizontalAlignment="Left"
+                                    CornerRadius="3"
+                                    Background="{TemplateBinding Foreground}" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style x:Key="SectionCard" TargetType="{x:Type Border}">
             <Setter Property="Background" Value="{DynamicResource CardBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="8" />
-            <Setter Property="Padding" Value="14,12" />
-            <Setter Property="Margin" Value="0,0,0,10" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Padding" Value="14,11" />
+            <Setter Property="Margin" Value="0,0,0,9" />
+        </Style>
+
+        <Style x:Key="StatusBadge" TargetType="{x:Type Border}">
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Padding" Value="6,1.5" />
+            <Setter Property="Margin" Value="8,0,0,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
 
         <Style x:Key="SettingComboBox" TargetType="{x:Type ComboBox}">
@@ -48,10 +127,10 @@
                                     </Border>
                                     <ControlTemplate.Triggers>
                                         <Trigger Property="IsHighlighted" Value="True">
-                                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ComboHighlightBrush}" />
+                                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource HighlightBrush}" />
                                         </Trigger>
                                         <Trigger Property="IsSelected" Value="True">
-                                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ComboSelectedBrush}" />
+                                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ActiveChipBrush}" />
                                         </Trigger>
                                     </ControlTemplate.Triggers>
                                 </ControlTemplate>
@@ -111,7 +190,7 @@
                                         BorderBrush="{DynamicResource PopupBorderBrush}"
                                         BorderThickness="1"
                                         CornerRadius="6">
-                                    <ScrollViewer MaxHeight="200" VerticalScrollBarVisibility="Auto">
+                                    <ScrollViewer MaxHeight="200" VerticalScrollBarVisibility="Auto" Focusable="False">
                                         <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Contained" />
                                     </ScrollViewer>
                                 </Border>
@@ -123,15 +202,21 @@
         </Style>
 
         <Style x:Key="ChipButton" TargetType="{x:Type Button}">
-            <Setter Property="Height" Value="26" />
-            <Setter Property="Padding" Value="11,0" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Padding" Value="12,0" />
             <Setter Property="FontSize" Value="12" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="{x:Type Button}">
-                        <Border x:Name="Bd" Background="{DynamicResource ChipBrush}" CornerRadius="5" Padding="{TemplateBinding Padding}">
+                        <Border x:Name="Bd"
+                                Background="{DynamicResource ChipBrush}"
+                                BorderBrush="{DynamicResource CardBorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="6"
+                                Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
@@ -139,10 +224,11 @@
                                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ChipHoverBrush}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Opacity" Value="0.8" />
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.82" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="Bd" Property="Opacity" Value="0.45" />
+                                <Setter Property="Cursor" Value="Arrow" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -157,6 +243,7 @@
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Foreground" Value="White" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="{x:Type Button}">
@@ -165,13 +252,14 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Opacity" Value="0.88" />
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.9" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Opacity" Value="0.75" />
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.78" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="Bd" Property="Opacity" Value="0.45" />
+                                <Setter Property="Cursor" Value="Arrow" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -180,17 +268,23 @@
         </Style>
     </windows:Window.Resources>
 
-    <Grid>
+    <Grid x:Name="PageRoot" Focusable="True" FocusVisualStyle="{x:Null}">
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" Padding="18,16,18,8">
+        <ScrollViewer Grid.Row="0"
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled"
+                      Focusable="False"
+                      FocusVisualStyle="{x:Null}"
+                      Padding="20,16,20,10">
             <StackPanel>
                 <TextBlock x:Name="HeaderTitle"
                            Text="离线模型管理"
-                           FontSize="17"
+                           FontSize="17.5"
                            FontWeight="SemiBold"
                            Margin="0,0,0,4" />
                 <TextBlock x:Name="HeaderSubtitle"
@@ -202,7 +296,7 @@
                            Margin="0,0,0,12" />
 
                 <!-- 数据目录与镜像选择 -->
-                <Border Style="{StaticResource SectionCard}" Padding="12,10">
+                <Border Style="{StaticResource SectionCard}" Padding="13,10" Margin="0,0,0,11">
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
@@ -220,7 +314,7 @@
                                        VerticalAlignment="Center"
                                        FontSize="11.5"
                                        TextTrimming="CharacterEllipsis"
-                                       Margin="4,0,8,0" />
+                                       Margin="4,0,10,0" />
                             <Button Grid.Column="2"
                                     Content="打开目录"
                                     Style="{StaticResource ChipButton}"
@@ -229,7 +323,7 @@
                         <Grid Grid.Row="1">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="260" />
+                                <ColumnDefinition Width="264" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
                             <TextBlock Text="下载策略：" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" FontSize="12" />
@@ -254,18 +348,21 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <Ellipse x:Name="LlmDot" Width="8" Height="8" VerticalAlignment="Top" Margin="0,5,10,0" Fill="{DynamicResource WarnBrush}" />
-                        <StackPanel Grid.Column="1">
+                        <Ellipse x:Name="LlmDot" Width="8" Height="8" VerticalAlignment="Top" Margin="0,6,10,0" Fill="{DynamicResource WarnBrush}" />
+                        <StackPanel Grid.Column="1" Margin="0,0,12,0">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="核心翻译引擎（LLM）" FontWeight="SemiBold" />
+                                <TextBlock Text="核心翻译引擎（LLM）" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                <Border x:Name="LlmBadgeBorder" Style="{StaticResource StatusBadge}" Background="{DynamicResource ChipBrush}">
+                                    <TextBlock x:Name="LlmBadgeText" Text="待下载" FontSize="10.5" FontWeight="Medium" Foreground="{DynamicResource WarnBrush}" />
+                                </Border>
                                 <TextBlock Text="约 1.18 GB" Margin="8,0,0,0" FontSize="11.5" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
                             </StackPanel>
                             <TextBlock Text="llama.cpp Vulkan 后端 + 腾讯混元 Hy-MT3-1.8B-Q4_K_M"
-                                       FontSize="11.5" Foreground="{DynamicResource MutedBrush}" Margin="0,2,0,0" />
-                            <TextBlock x:Name="LlmStatusText" FontSize="11.5" Margin="0,4,0,0" />
+                                       FontSize="11.5" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" />
+                            <TextBlock x:Name="LlmStatusText" FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" TextWrapping="Wrap" />
                         </StackPanel>
                         <Button x:Name="LlmActionButton" Grid.Column="2" Content="下载" VerticalAlignment="Center"
-                                MinWidth="76" Style="{StaticResource ChipButton}" Click="LlmActionButton_Click" />
+                                MinWidth="74" Style="{StaticResource ChipButton}" Click="LlmActionButton_Click" />
                     </Grid>
                 </Border>
 
@@ -277,64 +374,93 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <Ellipse x:Name="TtsDot" Width="8" Height="8" VerticalAlignment="Top" Margin="0,5,10,0" Fill="{DynamicResource WarnBrush}" />
-                        <StackPanel Grid.Column="1">
+                        <Ellipse x:Name="TtsDot" Width="8" Height="8" VerticalAlignment="Top" Margin="0,6,10,0" Fill="{DynamicResource WarnBrush}" />
+                        <StackPanel Grid.Column="1" Margin="0,0,12,0">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="离线语音朗读（TTS）" FontWeight="SemiBold" />
+                                <TextBlock Text="离线语音朗读（TTS）" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                <Border x:Name="TtsBadgeBorder" Style="{StaticResource StatusBadge}" Background="{DynamicResource ChipBrush}">
+                                    <TextBlock x:Name="TtsBadgeText" Text="待下载" FontSize="10.5" FontWeight="Medium" Foreground="{DynamicResource WarnBrush}" />
+                                </Border>
                                 <TextBlock Text="约 530 MB" Margin="8,0,0,0" FontSize="11.5" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
                             </StackPanel>
                             <TextBlock Text="Kokoro v1.1 FP32（中/英，24 kHz）+ Supertonic 3（日文）"
-                                       FontSize="11.5" Foreground="{DynamicResource MutedBrush}" Margin="0,2,0,0" />
-                            <TextBlock x:Name="TtsStatusText" FontSize="11.5" Margin="0,4,0,0" />
+                                       FontSize="11.5" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" />
+                            <TextBlock x:Name="TtsStatusText" FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" TextWrapping="Wrap" />
                         </StackPanel>
                         <Button x:Name="TtsActionButton" Grid.Column="2" Content="下载" VerticalAlignment="Center"
-                                MinWidth="76" Style="{StaticResource ChipButton}" Click="TtsActionButton_Click" />
+                                MinWidth="74" Style="{StaticResource ChipButton}" Click="TtsActionButton_Click" />
                     </Grid>
                 </Border>
 
                 <!-- 组件列表：OCR -->
-                <Border Style="{StaticResource SectionCard}">
+                <Border Style="{StaticResource SectionCard}" Margin="0">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <Ellipse x:Name="OcrDot" Width="8" Height="8" VerticalAlignment="Top" Margin="0,5,10,0" Fill="{DynamicResource WarnBrush}" />
-                        <StackPanel Grid.Column="1">
+                        <Ellipse x:Name="OcrDot" Width="8" Height="8" VerticalAlignment="Top" Margin="0,6,10,0" Fill="{DynamicResource WarnBrush}" />
+                        <StackPanel Grid.Column="1" Margin="0,0,12,0">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="离线截图识别（OCR）" FontWeight="SemiBold" />
+                                <TextBlock Text="离线截图识别（OCR）" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                <Border x:Name="OcrBadgeBorder" Style="{StaticResource StatusBadge}" Background="{DynamicResource ChipBrush}">
+                                    <TextBlock x:Name="OcrBadgeText" Text="待下载" FontSize="10.5" FontWeight="Medium" Foreground="{DynamicResource WarnBrush}" />
+                                </Border>
                                 <TextBlock Text="约 28 MB" Margin="8,0,0,0" FontSize="11.5" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
                             </StackPanel>
                             <TextBlock Text="PP-OCRv6 多语种模型（中 / 英 / 日）"
-                                       FontSize="11.5" Foreground="{DynamicResource MutedBrush}" Margin="0,2,0,0" />
-                            <TextBlock x:Name="OcrStatusText" FontSize="11.5" Margin="0,4,0,0" />
+                                       FontSize="11.5" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" />
+                            <TextBlock x:Name="OcrStatusText" FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" TextWrapping="Wrap" />
                         </StackPanel>
                         <Button x:Name="OcrActionButton" Grid.Column="2" Content="下载" VerticalAlignment="Center"
-                                MinWidth="76" Style="{StaticResource ChipButton}" Click="OcrActionButton_Click" />
+                                MinWidth="74" Style="{StaticResource ChipButton}" Click="OcrActionButton_Click" />
                     </Grid>
                 </Border>
-
-                <!-- 进度区 -->
-                <StackPanel x:Name="ProgressPanel" Visibility="Collapsed" Margin="0,4,0,4">
-                    <ProgressBar x:Name="DownloadProgressBar" Height="6" Minimum="0" Maximum="100" Value="0"
-                                 Foreground="{DynamicResource AccentBrush}" Background="{DynamicResource ChipBrush}" BorderThickness="0" />
-                    <TextBlock x:Name="ProgressStatusText" FontSize="11.5" Foreground="{DynamicResource MutedBrush}"
-                               Margin="0,6,0,0" TextWrapping="Wrap" />
-                </StackPanel>
             </StackPanel>
         </ScrollViewer>
 
+        <!-- 固定在底栏上方的下载进度区（绝不被滚动裁剪） -->
+        <Border x:Name="ProgressPanel"
+                Grid.Row="1"
+                Visibility="Collapsed"
+                Background="{DynamicResource PopupBrush}"
+                BorderBrush="{DynamicResource DividerBrush}"
+                BorderThickness="0,1,0,0"
+                Padding="20,10">
+            <StackPanel>
+                <Grid Margin="0,0,0,6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="ProgressStatusText"
+                               FontSize="11.5"
+                               Foreground="{DynamicResource MutedBrush}"
+                               TextTrimming="CharacterEllipsis"
+                               Margin="0,0,10,0" />
+                    <TextBlock x:Name="ProgressPercentText"
+                               Grid.Column="1"
+                               FontSize="11.5"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextBrush}"
+                               Text="0%" />
+                </Grid>
+                <ProgressBar x:Name="DownloadProgressBar" Style="{StaticResource PillProgressBar}" Value="0" />
+            </StackPanel>
+        </Border>
+
         <!-- 底栏 -->
-        <Border Grid.Row="1"
+        <Border Grid.Row="2"
                 Background="{DynamicResource CardBrush}"
                 BorderBrush="{DynamicResource DividerBrush}"
                 BorderThickness="0,1,0,0"
-                Padding="16,10">
+                Padding="20,12">
             <Grid>
                 <Button x:Name="CancelDownloadButton"
                         Content="取消下载"
                         HorizontalAlignment="Left"
+                        Visibility="Collapsed"
                         IsEnabled="False"
                         Style="{StaticResource ChipButton}"
                         Click="CancelDownloadButton_Click" />

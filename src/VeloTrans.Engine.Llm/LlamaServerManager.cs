@@ -545,6 +545,7 @@ public sealed class LlamaServerManager : ILlmEngine
                 StandardOutputEncoding = Encoding.UTF8,
                 StandardErrorEncoding = Encoding.UTF8,
             };
+            LlamaProcessEnvironment.PrependAppBaseToPath(startInfo);
 
             startInfo.ArgumentList.Add("-m");
             startInfo.ArgumentList.Add(modelPath);

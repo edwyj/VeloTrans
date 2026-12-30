@@ -186,3 +186,41 @@ public class LlamaDeviceSelectorTests
         Assert.Null(LlamaDeviceSelector.PickBestVulkanDevice(output));
     }
 }
+
+public class LlamaProcessEnvironmentTests
+{
+    [Fact]
+    public void PrependAppBaseToPath_PrependsBeforeExistingPath()
+    {
+        var startInfo = new System.Diagnostics.ProcessStartInfo();
+        startInfo.Environment["PATH"] = @"C:\Windows\System32;C:\Tools";
+
+        LlamaProcessEnvironment.PrependAppBaseToPath(startInfo, @"C:\Apps\VeloTrans\");
+
+        Assert.Equal(@"C:\Apps\VeloTrans;C:\Windows\System32;C:\Tools", startInfo.Environment["PATH"]);
+    }
+
+    [Fact]
+    public void PrependAppBaseToPath_RespectsCaseInsensitivePathKey()
+    {
+        var startInfo = new System.Diagnostics.ProcessStartInfo();
+        startInfo.Environment.Clear();
+        startInfo.Environment["Path"] = @"C:\Windows\System32";
+
+        LlamaProcessEnvironment.PrependAppBaseToPath(startInfo, @"C:\Apps\VeloTrans");
+
+        Assert.Single(startInfo.Environment.Keys, k => string.Equals(k, "PATH", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(@"C:\Apps\VeloTrans;C:\Windows\System32", startInfo.Environment["Path"]);
+    }
+
+    [Fact]
+    public void PrependAppBaseToPath_DoesNotDuplicateWhenAlreadyFirst()
+    {
+        var startInfo = new System.Diagnostics.ProcessStartInfo();
+        startInfo.Environment["PATH"] = @"C:\Apps\VeloTrans\;C:\Windows\System32";
+
+        LlamaProcessEnvironment.PrependAppBaseToPath(startInfo, @"c:\apps\velotrans");
+
+        Assert.Equal(@"C:\Apps\VeloTrans\;C:\Windows\System32", startInfo.Environment["PATH"]);
+    }
+}

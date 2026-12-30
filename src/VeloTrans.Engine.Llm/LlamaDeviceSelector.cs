@@ -105,6 +105,7 @@ public static partial class LlamaDeviceSelector
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
             };
+            LlamaProcessEnvironment.PrependAppBaseToPath(startInfo);
             startInfo.ArgumentList.Add("--list-devices");
 
             using var process = Process.Start(startInfo);

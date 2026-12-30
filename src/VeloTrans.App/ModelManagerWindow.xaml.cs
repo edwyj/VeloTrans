@@ -57,27 +57,39 @@ public partial class ModelManagerWindow : Window
     private void ApplyComponentStatus(ComponentStatus status)
     {
         WpfBrush dotBrush = BrushOf(status.IsReady ? "GpuBrush" : "WarnBrush");
-        WpfBrush textBrush = BrushOf(status.IsReady ? "GpuBrush" : "MutedBrush");
+        WpfBrush badgeBg = BrushOf(status.IsReady ? "SuccessChipBrush" : "ChipBrush");
+        WpfBrush badgeFg = BrushOf(status.IsReady ? "GpuBrush" : "WarnBrush");
+        string badgeText = status.IsReady ? "已就绪" : "待下载";
+        Visibility detailVisibility = status.IsReady ? Visibility.Collapsed : Visibility.Visible;
         string btnText = status.IsReady ? "重新下载" : "下载";
 
         switch (status.Kind)
         {
             case RuntimeComponentKind.Llm:
                 LlmDot.Fill = dotBrush;
+                LlmBadgeBorder.Background = badgeBg;
+                LlmBadgeText.Foreground = badgeFg;
+                LlmBadgeText.Text = badgeText;
                 LlmStatusText.Text = status.MissingSummary;
-                LlmStatusText.Foreground = textBrush;
+                LlmStatusText.Visibility = detailVisibility;
                 LlmActionButton.Content = btnText;
                 break;
             case RuntimeComponentKind.Tts:
                 TtsDot.Fill = dotBrush;
+                TtsBadgeBorder.Background = badgeBg;
+                TtsBadgeText.Foreground = badgeFg;
+                TtsBadgeText.Text = badgeText;
                 TtsStatusText.Text = status.MissingSummary;
-                TtsStatusText.Foreground = textBrush;
+                TtsStatusText.Visibility = detailVisibility;
                 TtsActionButton.Content = btnText;
                 break;
             case RuntimeComponentKind.Ocr:
                 OcrDot.Fill = dotBrush;
+                OcrBadgeBorder.Background = badgeBg;
+                OcrBadgeText.Foreground = badgeFg;
+                OcrBadgeText.Text = badgeText;
                 OcrStatusText.Text = status.MissingSummary;
-                OcrStatusText.Foreground = textBrush;
+                OcrStatusText.Visibility = detailVisibility;
                 OcrActionButton.Content = btnText;
                 break;
         }
@@ -99,6 +111,7 @@ public partial class ModelManagerWindow : Window
         OcrActionButton.IsEnabled = !busy;
         MirrorBox.IsEnabled = !busy;
         DownloadAllButton.IsEnabled = !busy;
+        CancelDownloadButton.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         CancelDownloadButton.IsEnabled = busy;
         if (busy)
         {
@@ -118,18 +131,23 @@ public partial class ModelManagerWindow : Window
         DownloadMirror mirror = SelectedMirror;
         SetBusy(true);
         DownloadProgressBar.Value = 0;
+        ProgressPercentText.Text = "0%";
         ProgressStatusText.Foreground = BrushOf("MutedBrush");
         ProgressStatusText.Text = "正在准备下载…";
 
         var progress = new Progress<AssetDownloadProgress>(p =>
         {
-            DownloadProgressBar.Value = Math.Clamp(p.OverallPercent, 0, 100);
+            double pct = Math.Clamp(p.OverallPercent, 0, 100);
+            DownloadProgressBar.Value = pct;
+            ProgressPercentText.Text = $"{Math.Round(pct):0}%";
             ProgressStatusText.Text = p.StatusText;
         });
 
         try
         {
             await RuntimeAssetManager.DownloadComponentsAsync(targets, mirror, progress, ct);
+            DownloadProgressBar.Value = 100;
+            ProgressPercentText.Text = "100%";
             ProgressStatusText.Foreground = BrushOf("GpuBrush");
             ProgressStatusText.Text = "下载并解压完成，现已可离线使用！";
             AssetsUpdated?.Invoke();
