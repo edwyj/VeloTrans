@@ -317,6 +317,8 @@ public partial class TranslateWindow : Wpf.Window
         _session.Cancel();
         OutputTextBox.Clear();
         SourceTextBox.Text = text;
+        SourceTextBox.Select(0, 0);
+        SourceTextBox.ScrollToHome();
         UpdateSourceCollapseVisual();
         UpdateOutputVisibility(forceVisible: true);
 
@@ -386,6 +388,8 @@ public partial class TranslateWindow : Wpf.Window
         HintText.Text = string.Empty;
         _hintTimer.Stop();
         SourceTextBox.Text = text;
+        SourceTextBox.Select(0, 0);
+        SourceTextBox.ScrollToHome();
         UpdateSourceCollapseVisual();
         UpdateOutputVisibility(forceVisible: true);
         _session.RetranslateNow();
@@ -447,7 +451,7 @@ public partial class TranslateWindow : Wpf.Window
             Left = leftPx / (currentDpi.DpiScaleX > 0 ? currentDpi.DpiScaleX : 1.0);
             Top = topPx / (currentDpi.DpiScaleY > 0 ? currentDpi.DpiScaleY : 1.0);
 
-            ShowCore(hint, isError, brushKey, restoreSavedPosition: false, focusInput: !_sourceCollapsedNow);
+            ShowCore(hint, isError, brushKey, restoreSavedPosition: false, focusInput: false);
 
             nint hwnd = new Wpf.Interop.WindowInteropHelper(this).Handle;
             ScreenCaptureHelper.SetWindowPhysicalPosition(hwnd, leftPx, topPx);
@@ -473,7 +477,7 @@ public partial class TranslateWindow : Wpf.Window
         WindowStartupLocation = Wpf.WindowStartupLocation.Manual;
         Left = left;
         Top = top;
-        ShowCore(hint, isError, brushKey, restoreSavedPosition: false, focusInput: !_sourceCollapsedNow);
+        ShowCore(hint, isError, brushKey, restoreSavedPosition: false, focusInput: false);
     }
 
     private void NudgeInsideBottomIfOverflow(PhysicalMonitorArea physical)
@@ -580,6 +584,11 @@ public partial class TranslateWindow : Wpf.Window
         else
         {
             _focusTimer.Stop();
+            SourceTextBox.Select(0, 0);
+            if (SourceTextBox.IsKeyboardFocusWithin)
+            {
+                WpfInput.Keyboard.Focus(this);
+            }
         }
     }
 
