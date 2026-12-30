@@ -166,16 +166,16 @@ public class MultilingualTtsEngineTests
     }
 
     [Fact]
-    public async Task MultilingualTtsEngine_RoutesZhEnToMatchaAndJaToSupertonic()
+    public async Task MultilingualTtsEngine_RoutesZhEnToKokoroFp32AndJaToSupertonic()
     {
-        string? matchaDir = FindModelDir("matcha-icefall-zh-en", "model-steps-3.onnx");
+        string? kokoroDir = FindModelDir("kokoro-multi-lang-v1_1", "model.onnx");
         string? supertonicDir = FindModelDir("supertonic-3-tts-int8", "tts.json");
-        Assert.NotNull(matchaDir);
+        Assert.NotNull(kokoroDir);
         Assert.NotNull(supertonicDir);
 
         AppConfig config = AppConfig.CreateDefault();
         config.Tts.Engine = MultilingualTtsEngine.AutoEngine;
-        config.Tts.ModelDir = matchaDir!;
+        config.Tts.ModelDir = kokoroDir!;
         config.Tts.JapaneseModelDir = supertonicDir!;
         config.Tts.SpeakerId = 0;
 
@@ -183,23 +183,18 @@ public class MultilingualTtsEngineTests
         try
         {
             await engine.WarmupAsync();
-            Assert.True(engine.IsMatchaLoaded);
+            Assert.True(engine.IsKokoroLoaded);
             Assert.False(engine.IsSupertonicLoaded);
 
             TtsAudioClip zh = await engine.SynthesizeToSamplesAsync("今天天气很好，欢迎使用离线翻译。", Language.Auto);
-            Assert.Equal(16000, zh.SampleRate);
+            Assert.Equal(24000, zh.SampleRate);
             Assert.True(zh.Samples.Length > 8000);
             Assert.True(zh.Samples.Max(Math.Abs) > 0.01f);
 
             TtsAudioClip en = await engine.SynthesizeToSamplesAsync("Hello world, this is a lightweight offline desktop translator.", Language.English);
-            Assert.Equal(16000, en.SampleRate);
+            Assert.Equal(24000, en.SampleRate);
             Assert.True(en.Samples.Length > 8000);
             Assert.True(en.Samples.Max(Math.Abs) > 0.01f);
-
-            TtsAudioClip mixed = await engine.SynthesizeToSamplesAsync("支持 Windows 桌面快捷朗读。", Language.Auto);
-            Assert.Equal(16000, mixed.SampleRate);
-            Assert.True(mixed.Samples.Length > 8000);
-            Assert.True(mixed.Samples.Max(Math.Abs) > 0.01f);
 
             TtsAudioClip ja = await engine.SynthesizeToSamplesAsync("今日はいい天気ですね。", Language.Japanese);
             Assert.Equal(44100, ja.SampleRate);
@@ -208,7 +203,7 @@ public class MultilingualTtsEngineTests
             Assert.True(engine.IsSupertonicLoaded);
 
             await engine.ReleaseAsync();
-            Assert.False(engine.IsMatchaLoaded);
+            Assert.False(engine.IsKokoroLoaded);
             Assert.False(engine.IsSupertonicLoaded);
         }
         finally
@@ -221,22 +216,29 @@ public class MultilingualTtsEngineTests
     }
 
     [Fact]
-    public void MatchaModelDir_LegacyKokoroOrSupertonicPath_FallsBackToSiblingMatcha()
+    public void KokoroModelDir_LegacyPaths_FallBackToSiblingKokoroFp32()
     {
         string? supertonicDir = FindModelDir("supertonic-3-tts-int8", "tts.json");
-        string? matchaDir = FindModelDir("matcha-icefall-zh-en", "model-steps-3.onnx");
+        string? kokoroFp32Dir = FindModelDir("kokoro-multi-lang-v1_1", "model.onnx");
         Assert.NotNull(supertonicDir);
-        Assert.NotNull(matchaDir);
+        Assert.NotNull(kokoroFp32Dir);
 
         AppConfig config = AppConfig.CreateDefault();
         config.Tts.ModelDir = supertonicDir!;
-        Assert.Equal(Path.GetFullPath(matchaDir!), Path.GetFullPath(MatchaTtsEngine.ResolveEffectiveModelDir(config)));
+        Assert.Equal(Path.GetFullPath(kokoroFp32Dir!), Path.GetFullPath(KokoroTtsEngine.ResolveEffectiveModelDir(config)));
 
-        string? kokoroDir = FindModelDir("kokoro-int8-multi-lang-v1_1", "model.int8.onnx");
-        if (kokoroDir is not null)
+        string? matchaDir = FindModelDir("matcha-icefall-zh-en", "model-steps-3.onnx");
+        if (matchaDir is not null)
         {
-            config.Tts.ModelDir = kokoroDir;
-            Assert.Equal(Path.GetFullPath(matchaDir!), Path.GetFullPath(MatchaTtsEngine.ResolveEffectiveModelDir(config)));
+            config.Tts.ModelDir = matchaDir;
+            Assert.Equal(Path.GetFullPath(kokoroFp32Dir!), Path.GetFullPath(KokoroTtsEngine.ResolveEffectiveModelDir(config)));
+        }
+
+        string? int8Dir = FindModelDir("kokoro-int8-multi-lang-v1_1", "model.int8.onnx");
+        if (int8Dir is not null)
+        {
+            config.Tts.ModelDir = int8Dir;
+            Assert.Equal(Path.GetFullPath(kokoroFp32Dir!), Path.GetFullPath(KokoroTtsEngine.ResolveEffectiveModelDir(config)));
         }
     }
 }

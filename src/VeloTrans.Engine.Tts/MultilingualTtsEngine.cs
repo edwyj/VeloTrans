@@ -63,7 +63,7 @@ public sealed class MultilingualTtsEngine : ITtsEngine
             return _supertonic;
         }
 
-        return _matcha.IsAvailable() ? _matcha : _kokoro;
+        return _kokoro.IsAvailable() ? _kokoro : _matcha;
     }
 
     /// <summary>后台预热默认中/英 TTS 引擎（模型缺失时静默跳过，不影响 Lite 启动）。</summary>
@@ -72,9 +72,14 @@ public sealed class MultilingualTtsEngine : ITtsEngine
         try
         {
             ITtsEngine target = SelectEngine("你好", Language.Chinese);
-            if (target is MatchaTtsEngine m && m.IsAvailable())
+            switch (target)
             {
-                await m.WarmupAsync(ct).ConfigureAwait(false);
+                case KokoroTtsEngine k when k.IsAvailable():
+                    await k.WarmupAsync(ct).ConfigureAwait(false);
+                    break;
+                case MatchaTtsEngine m when m.IsAvailable():
+                    await m.WarmupAsync(ct).ConfigureAwait(false);
+                    break;
             }
         }
         catch (FileNotFoundException)

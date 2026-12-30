@@ -79,7 +79,7 @@ public class ConfigAndPathResolverTests
 
         Assert.Equal(ConfigSource.ExampleFile, service.Source);
         Assert.True(File.Exists(path));
-        Assert.Equal("runtime/models/tts/matcha-icefall-zh-en", service.Config.Tts.ModelDir);
+        Assert.Equal("runtime/models/tts/kokoro-multi-lang-v1_1", service.Config.Tts.ModelDir);
     }
 
     // ---------- JSON 往返 ----------

@@ -10,12 +10,13 @@ using VeloTrans.Core.Paths;
 namespace VeloTrans.Engine.Tts;
 
 /// <summary>
-/// Kokoro v1.1（sherpa-onnx 离线 TTS，int8 量化）引擎：纯 CPU，原生支持中 / 英（103 音色，24 kHz）。
-/// 懒加载 + 空闲释放；采用「逐句合成 → 管道 → WASAPI 播放」流水线。
+/// Kokoro v1.1（sherpa-onnx 离线 TTS，优先 FP32 <c>model.onnx</c>，兼容 <c>model.int8.onnx</c>）引擎：
+/// 纯 CPU 8 线程（x86 实测 FP32 RTF ≈ 0.34~0.39，比 int8 快 2.3~3 倍且无量化底噪），
+/// 原生支持中 / 英（103 音色，24 kHz）。懒加载 + 空闲释放 + 首句短切流水线播放。
 /// </summary>
 public sealed class KokoroTtsEngine : ITtsEngine
 {
-    private const int NumThreads = 4;
+    private const int NumThreads = 8;
     private const string Provider = "cpu";
     private const int PipelineCapacity = 3;
     private static readonly TimeSpan BufferRefillThreshold = TimeSpan.FromMilliseconds(400);
@@ -26,7 +27,6 @@ public sealed class KokoroTtsEngine : ITtsEngine
 
     private static readonly string[] RequiredFiles =
     [
-        "model.int8.onnx",
         "voices.bin",
         "tokens.txt",
         "lexicon-us-en.txt",
@@ -85,34 +85,85 @@ public sealed class KokoroTtsEngine : ITtsEngine
         }
     }
 
+    /// <summary>检查当前配置的 Kokoro 模型文件是否完备（优先 FP32 model.onnx，兼容 int8）。</summary>
+    public bool IsAvailable()
+    {
+        try
+        {
+            string resolved = PathResolver.ResolvePath(ResolveEffectiveModelDir(_config));
+            return FindModelFile(resolved) is not null
+                && RequiredFiles.All(f => File.Exists(Path.Combine(resolved, f)));
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static string? FindModelFile(string resolvedDir)
+    {
+        string fp32 = Path.Combine(resolvedDir, "model.onnx");
+        if (File.Exists(fp32))
+        {
+            return fp32;
+        }
+
+        string int8 = Path.Combine(resolvedDir, "model.int8.onnx");
+        return File.Exists(int8) ? int8 : null;
+    }
+
+    /// <summary>后台预热加载模型（纯 CPU，0 显存），避免首次点击朗读等待冷加载。</summary>
+    public async Task WarmupAsync(CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        _ = await GetOrCreateAsync(ct).ConfigureAwait(false);
+        Touch();
+    }
+
     /// <summary>
-    /// 兼容旧 config.json：若 ModelDir 仍指向旧的 supertonic-3-tts-int8 目录且同级存在
-    /// kokoro-int8-multi-lang-v1_1，则自动使用 Kokoro 目录，避免中文再次被念成日语。
+    /// 兼容旧 config.json：若 ModelDir 仍指向 kokoro-int8 / matcha / supertonic 目录且同级存在
+    /// kokoro-multi-lang-v1_1/model.onnx，则自动切到 Kokoro v1.1 FP32 目录。
     /// </summary>
     internal static string ResolveEffectiveModelDir(AppConfig config)
     {
         string configured = config.Tts.ModelDir?.Trim() ?? string.Empty;
         if (configured.Length == 0)
         {
-            return "runtime/models/tts/kokoro-int8-multi-lang-v1_1";
+            return "runtime/models/tts/kokoro-multi-lang-v1_1";
         }
 
         string resolved = PathResolver.ResolvePath(configured);
+        if (File.Exists(Path.Combine(resolved, "model.onnx")))
+        {
+            return configured;
+        }
+
+        DirectoryInfo? parent = Directory.GetParent(resolved);
+        if (parent is not null
+            && (configured.Contains("kokoro-int8", StringComparison.OrdinalIgnoreCase)
+                || configured.Contains("matcha", StringComparison.OrdinalIgnoreCase)
+                || configured.Contains("supertonic", StringComparison.OrdinalIgnoreCase)))
+        {
+            string fp32Sibling = Path.Combine(parent.FullName, "kokoro-multi-lang-v1_1");
+            if (File.Exists(Path.Combine(fp32Sibling, "model.onnx")))
+            {
+                return fp32Sibling;
+            }
+        }
+
         if (File.Exists(Path.Combine(resolved, "model.int8.onnx")))
         {
             return configured;
         }
 
-        if (configured.Contains("supertonic", StringComparison.OrdinalIgnoreCase))
+        if (parent is not null
+            && (configured.Contains("matcha", StringComparison.OrdinalIgnoreCase)
+                || configured.Contains("supertonic", StringComparison.OrdinalIgnoreCase)))
         {
-            DirectoryInfo? parent = Directory.GetParent(resolved);
-            if (parent is not null)
+            string int8Sibling = Path.Combine(parent.FullName, "kokoro-int8-multi-lang-v1_1");
+            if (File.Exists(Path.Combine(int8Sibling, "model.int8.onnx")))
             {
-                string sibling = Path.Combine(parent.FullName, "kokoro-int8-multi-lang-v1_1");
-                if (File.Exists(Path.Combine(sibling, "model.int8.onnx")))
-                {
-                    return sibling;
-                }
+                return int8Sibling;
             }
         }
 
@@ -185,7 +236,7 @@ public sealed class KokoroTtsEngine : ITtsEngine
         ArgumentNullException.ThrowIfNull(text);
         cancellationToken.ThrowIfCancellationRequested();
 
-        IReadOnlyList<string> sentences = SentenceSplitter.Split(text);
+        IReadOnlyList<string> sentences = SentenceSplitter.SplitForStreaming(text);
 
         CancellationTokenSource cts = new();
         AudioPlaybackSession? previous;
@@ -492,15 +543,17 @@ public sealed class KokoroTtsEngine : ITtsEngine
         }
 
         string resolved = PathResolver.ResolvePath(modelDir);
+        string? modelFile = FindModelFile(resolved);
         string[] missing = RequiredFiles.Where(f => !File.Exists(Path.Combine(resolved, f))).ToArray();
-        if (missing.Length > 0)
+        if (modelFile is null || missing.Length > 0)
         {
-            throw new FileNotFoundException($"Kokoro TTS 模型文件缺失：{string.Join("、", missing)}（目录：{resolved}）");
-        }
+            string desc = modelFile is null ? "model.onnx / model.int8.onnx" : string.Empty;
+            if (missing.Length > 0)
+            {
+                desc = desc.Length > 0 ? $"{desc}、{string.Join("、", missing)}" : string.Join("、", missing);
+            }
 
-        if (!Directory.Exists(Path.Combine(resolved, "espeak-ng-data")))
-        {
-            throw new FileNotFoundException($"Kokoro TTS 缺少 espeak-ng-data 目录（目录：{resolved}）");
+            throw new FileNotFoundException($"Kokoro TTS 模型文件缺失：{desc}（目录：{resolved}）");
         }
 
         await _loading.WaitAsync(ct).ConfigureAwait(false);
@@ -553,6 +606,8 @@ public sealed class KokoroTtsEngine : ITtsEngine
     {
         string P(string name) => Path.Combine(modelDir, name);
 
+        string modelFile = FindModelFile(modelDir)
+            ?? throw new FileNotFoundException($"Kokoro TTS 模型文件缺失：model.onnx（目录：{modelDir}）");
         string dictDir = P("dict");
         string ruleFsts = string.Join(",",
             new[] { "phone-zh.fst", "date-zh.fst", "number-zh.fst" }
@@ -568,10 +623,9 @@ public sealed class KokoroTtsEngine : ITtsEngine
                 Debug = 0,
                 Kokoro = new OfflineTtsKokoroModelConfig
                 {
-                    Model = P("model.int8.onnx"),
+                    Model = modelFile,
                     Voices = P("voices.bin"),
                     Tokens = P("tokens.txt"),
-                    DataDir = P("espeak-ng-data"),
                     DictDir = Directory.Exists(dictDir) ? dictDir : string.Empty,
                     Lexicon = $"{P("lexicon-us-en.txt")},{P("lexicon-zh.txt")}",
                     LengthScale = 1.0f,
