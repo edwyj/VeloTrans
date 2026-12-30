@@ -35,7 +35,7 @@ SetupIconFile=..\src\VeloTrans.App\Assets\velotrans.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma2/ultra64
 SolidCompression=yes
-WizardStyle=modern
+WizardStyle=modern dynamic
 AppMutex=Local\VeloTrans.App.Instance
 CloseApplications=force
 RestartApplications=no
@@ -74,6 +74,15 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
 
 [Code]
+procedure InitializeWizard();
+begin
+  // Inno Setup 默认 PageNameLabel 高度仅约 14 DIP，中文粗体在高 DPI 下底部易被裁剪约 2px
+  WizardForm.PageNameLabel.Top := ScaleY(8);
+  WizardForm.PageNameLabel.Height := ScaleY(22);
+  WizardForm.PageDescriptionLabel.Top := WizardForm.PageNameLabel.Top + ScaleY(24);
+  WizardForm.PageDescriptionLabel.Height := ScaleY(26);
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   DataDir: String;
