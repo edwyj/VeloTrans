@@ -470,5 +470,107 @@ public class EnglishOovPreprocessorTests
         Assert.Equal(24000, acronymClip.SampleRate);
         Assert.True(acronymClip.Samples.Length > 24000 * 2.0, $"Acronym clip too short: {acronymClip.Samples.Length} samples");
         Assert.True(acronymClip.Samples.Max(Math.Abs) > 0.05f);
+
+        TtsAudioClip martelEn = await engine.SynthesizeToSamplesAsync("so Martel can generate many different blocks.", Language.English);
+        Assert.Equal(24000, martelEn.SampleRate);
+        Assert.True(martelEn.Samples.Length > 24000 * 2.0, $"Martel EN clip too short: {martelEn.Samples.Length} samples");
+        Assert.True(martelEn.Samples.Max(Math.Abs) > 0.05f);
+
+        TtsAudioClip martelZh = await engine.SynthesizeToSamplesAsync("这样 Martel 就能生成许多不同的块。", Language.Chinese);
+        Assert.Equal(24000, martelZh.SampleRate);
+        Assert.True(martelZh.Samples.Length > 24000 * 2.0, $"Martel ZH clip too short: {martelZh.Samples.Length} samples");
+        Assert.True(martelZh.Samples.Max(Math.Abs) > 0.05f);
+    }
+
+    [Fact]
+    public void BundledSyllableLexicon_AllEntriesUseValidKokoroTokensAndQqPrefix()
+    {
+        string? kokoroDir = FindKokoroDir();
+        Assert.NotNull(kokoroDir);
+
+        string? syllableLexPath = EnglishOovPreprocessor.FindBundledSyllableLexiconPath();
+        Assert.NotNull(syllableLexPath);
+        Assert.True(File.Exists(syllableLexPath));
+
+        var validTokens = new HashSet<string>(StringComparer.Ordinal);
+        foreach (string line in File.ReadLines(Path.Combine(kokoroDir!, "tokens.txt"), System.Text.Encoding.UTF8))
+        {
+            int sep = line.LastIndexOf(' ');
+            if (sep > 0)
+            {
+                validTokens.Add(line[..sep]);
+            }
+        }
+
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        var invalidEntries = new List<string>();
+        int entryCount = 0;
+
+        foreach (string line in File.ReadLines(syllableLexPath!, System.Text.Encoding.UTF8))
+        {
+            if (string.IsNullOrWhiteSpace(line))
+            {
+                continue;
+            }
+
+            string[] parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            Assert.True(parts.Length >= 2, $"Invalid syllable line: {line}");
+
+            string key = parts[0];
+            Assert.StartsWith("qq", key);
+            Assert.True(key.Length >= 3, $"Key '{key}' too short.");
+            Assert.All(key, c => Assert.True(c is >= 'a' and <= 'z', $"Non-lowercase-alpha key '{key}'."));
+            Assert.True(keys.Add(key), $"Duplicate key '{key}' in syllable lexicon.");
+
+            for (int i = 1; i < parts.Length; i++)
+            {
+                if (!validTokens.Contains(parts[i]))
+                {
+                    invalidEntries.Add($"{key}: '{parts[i]}' (U+{(int)parts[i][0]:X4})");
+                }
+            }
+
+            entryCount++;
+        }
+
+        Assert.True(entryCount >= 500, $"Expected >= 500 entries, got {entryCount}.");
+        Assert.True(invalidEntries.Count == 0, $"Invalid phonemes found:\n{string.Join('\n', invalidEntries)}");
+    }
+
+    [Fact]
+    public void Normalize_PronounceableProperNouns_GuessedAsSyllablesNotSpelledOut()
+    {
+        string? kokoroDir = FindKokoroDir();
+        Assert.NotNull(kokoroDir);
+
+        string enLex = Path.Combine(kokoroDir!, "lexicon-us-en.txt");
+        string? techLex = EnglishOovPreprocessor.FindBundledTechLexiconPath();
+        string? sylLex = EnglishOovPreprocessor.FindBundledSyllableLexiconPath();
+        Assert.NotNull(techLex);
+        Assert.NotNull(sylLex);
+
+        var pp = EnglishOovPreprocessor.LoadFromFiles([enLex, techLex!], sylLex);
+
+        string[] properNouns =
+        [
+            "Martel", "Lumina", "Nexora", "Trello", "Miro", "Zelda", "Nolan",
+            "Valheim", "Goku", "Naruto", "Asimov", "Tolkien", "Seldon",
+            "Kratos", "Sovits", "Chovy", "Kortana",
+        ];
+
+        foreach (string name in properNouns)
+        {
+            string normalized = pp.Normalize(name, Language.English);
+            string[] parts = normalized.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            bool allSingleUpper = parts.All(p => p.Length == 1 && char.IsAsciiLetterUpper(p[0]));
+            Assert.False(allSingleUpper, $"Proper noun '{name}' unexpectedly spelled out as '{normalized}'.");
+        }
+
+        Assert.Equal("mar qqtel", pp.Normalize("Martel", Language.English));
+        Assert.Equal("NVML", pp.Normalize("NVML", Language.English));
+        Assert.Equal("DXGI", pp.Normalize("DXGI", Language.English));
+        Assert.Equal("H W N D", pp.Normalize("HWND", Language.English));
+        Assert.Equal("M Q T T", pp.Normalize("MQTT", Language.English));
+        Assert.Equal("C F G", pp.Normalize("cfg", Language.English));
     }
 }

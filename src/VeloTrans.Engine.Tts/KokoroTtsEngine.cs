@@ -639,14 +639,24 @@ public sealed class KokoroTtsEngine : ITtsEngine
         string enLex = P("lexicon-us-en.txt");
         string zhLex = P("lexicon-zh.txt");
         string? techLex = EnglishOovPreprocessor.FindBundledTechLexiconPath();
-        string lexicon = techLex is not null
-            ? $"{enLex},{techLex},{zhLex}"
-            : $"{enLex},{zhLex}";
+        string? syllableLex = EnglishOovPreprocessor.FindBundledSyllableLexiconPath();
 
-        var englishLexicons = techLex is not null
-            ? new[] { enLex, techLex }
-            : new[] { enLex };
-        EnglishOovPreprocessor preprocessor = EnglishOovPreprocessor.LoadFromFiles(englishLexicons);
+        var lexiconFiles = new List<string> { enLex };
+        var englishLexicons = new List<string> { enLex };
+        if (techLex is not null)
+        {
+            lexiconFiles.Add(techLex);
+            englishLexicons.Add(techLex);
+        }
+
+        if (syllableLex is not null)
+        {
+            lexiconFiles.Add(syllableLex);
+        }
+
+        lexiconFiles.Add(zhLex);
+        string lexicon = string.Join(",", lexiconFiles);
+        EnglishOovPreprocessor preprocessor = EnglishOovPreprocessor.LoadFromFiles(englishLexicons, syllableLex);
 
         var config = new OfflineTtsConfig
         {

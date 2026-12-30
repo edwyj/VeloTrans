@@ -582,6 +582,7 @@ public sealed class MatchaTtsEngine : ITtsEngine
 
         string enLex = P(EnglishLexiconFile);
         string? techLex = EnglishOovPreprocessor.FindBundledTechLexiconPath();
+        string? syllableLex = EnglishOovPreprocessor.FindBundledSyllableLexiconPath();
         var lexiconFiles = new List<string> { P("lexicon.txt") };
         var englishLexicons = new List<string>();
         if (File.Exists(enLex))
@@ -596,8 +597,13 @@ public sealed class MatchaTtsEngine : ITtsEngine
             englishLexicons.Add(techLex);
         }
 
+        if (syllableLex is not null)
+        {
+            lexiconFiles.Add(syllableLex);
+        }
+
         string lexicon = string.Join(",", lexiconFiles);
-        EnglishOovPreprocessor preprocessor = EnglishOovPreprocessor.LoadFromFiles(englishLexicons);
+        EnglishOovPreprocessor preprocessor = EnglishOovPreprocessor.LoadFromFiles(englishLexicons, syllableLex);
         string dictDir = P("dict");
         string ruleFsts = string.Join(",",
             new[] { "phone-zh.fst", "date-zh.fst", "number-zh.fst" }

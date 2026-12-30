@@ -51,10 +51,12 @@ internal sealed partial class EnglishOovPreprocessor
     ];
 
     private readonly IReadOnlySet<string> _knownWords;
+    private readonly IReadOnlySet<string> _syllables;
 
-    internal EnglishOovPreprocessor(IReadOnlySet<string> knownWords)
+    internal EnglishOovPreprocessor(IReadOnlySet<string> knownWords, IReadOnlySet<string>? syllables = null)
     {
         _knownWords = knownWords ?? throw new ArgumentNullException(nameof(knownWords));
+        _syllables = syllables ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>查找随程序发布的补充英文技术词典路径；缺失时返回 null。</summary>
@@ -64,8 +66,17 @@ internal sealed partial class EnglishOovPreprocessor
         return File.Exists(path) ? path : null;
     }
 
-    /// <summary>从指定英文词典文件列表加载已知词条集合（忽略大小写）。</summary>
-    internal static EnglishOovPreprocessor LoadFromFiles(IEnumerable<string> lexiconPaths)
+    /// <summary>查找随程序发布的英文音节音素表路径（<c>qq</c> 前缀）；缺失时返回 null。</summary>
+    internal static string? FindBundledSyllableLexiconPath()
+    {
+        string path = Path.Combine(AppContext.BaseDirectory, "Assets", "lexicon-syllables-en.txt");
+        return File.Exists(path) ? path : null;
+    }
+
+    /// <summary>从指定英文词典文件列表（及可选音节音素表）加载已知词条集合（忽略大小写）。</summary>
+    internal static EnglishOovPreprocessor LoadFromFiles(
+        IEnumerable<string> lexiconPaths,
+        string? syllableLexiconPath = null)
     {
         var words = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (string path in lexiconPaths)
@@ -90,7 +101,25 @@ internal sealed partial class EnglishOovPreprocessor
             }
         }
 
-        return new EnglishOovPreprocessor(words);
+        var syllables = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!string.IsNullOrWhiteSpace(syllableLexiconPath) && File.Exists(syllableLexiconPath))
+        {
+            foreach (string line in File.ReadLines(syllableLexiconPath, Encoding.UTF8))
+            {
+                if (line.Length == 0 || line[0] == '#')
+                {
+                    continue;
+                }
+
+                int sep = line.IndexOfAny([' ', '\t']);
+                if (sep > 2 && line.StartsWith("qq", StringComparison.OrdinalIgnoreCase))
+                {
+                    syllables.Add(line[2..sep]);
+                }
+            }
+        }
+
+        return new EnglishOovPreprocessor(words, syllables);
     }
 
     /// <summary>对输入文本做英文技术词与 OOV 预处理；保留中文/日文/标点与空白原样不动。</summary>
@@ -182,7 +211,16 @@ internal sealed partial class EnglishOovPreprocessor
             return stemHit!;
         }
 
-        // d. 终极兜底：长度 ≤ 6 逐字母拼读；> 6 使用宽容 DP 拆分为词典已知片段。
+        // d. 可读专有名词 / 品牌名的音节级读音猜测（例如 Martel -> mar qqtel、Lumina -> qqlu qqmi qqna）。
+        if (_syllables.Count > 0
+            && token.Length >= 3
+            && HasVowel(token)
+            && TrySegmentPhoneticSyllables(token, out List<string> syllableParts))
+        {
+            return string.Join(' ', syllableParts);
+        }
+
+        // e. 终极兜底：长度 ≤ 6 逐字母拼读；> 6 使用宽容 DP 拆分为词典已知片段。
         if (token.Length <= 6)
         {
             return SpellOutLetters(token);
@@ -332,6 +370,100 @@ internal sealed partial class EnglishOovPreprocessor
         }
 
         parts = Reconstruct(word, dpPrev);
+        return true;
+    }
+
+    /// <summary>
+    /// 使用真实词 + <c>qq</c> 前缀音节表做最小代价切分，让可读专名按音节连读而非逐字母拼读。
+    /// 若最佳切分全由单字母组成，则返回 false 退回逐字母拼读。
+    /// </summary>
+    private bool TrySegmentPhoneticSyllables(string word, out List<string> outputTokens)
+    {
+        string lower = word.ToLowerInvariant();
+        int n = lower.Length;
+        var dpCost = new int[n + 1];
+        var dpPrev = new int[n + 1];
+        var dpIsSyllable = new bool[n + 1];
+        const int inf = int.MaxValue / 4;
+
+        for (int i = 1; i <= n; i++)
+        {
+            dpCost[i] = inf;
+            dpPrev[i] = -1;
+        }
+
+        for (int i = 1; i <= n; i++)
+        {
+            for (int j = 0; j < i; j++)
+            {
+                if (dpCost[j] == inf)
+                {
+                    continue;
+                }
+
+                int len = i - j;
+                string slice = lower[j..i];
+
+                // 优先尝试真实词（仅允许 >= 3 或常见 2 字母词，避免把 mi/na 等缩写当真实词误读）。
+                if (len >= 3 || (len == 2 && CommonTwoLetterWords.Contains(slice)))
+                {
+                    if (_knownWords.Contains(slice))
+                    {
+                        int wordCost = len >= 4 ? 12 : (len == 3 ? 18 : 28);
+                        int cand = dpCost[j] + wordCost;
+                        if (cand < dpCost[i])
+                        {
+                            dpCost[i] = cand;
+                            dpPrev[i] = j;
+                            dpIsSyllable[i] = false;
+                        }
+                    }
+                }
+
+                if (_syllables.Contains(slice))
+                {
+                    int sylCost = len >= 4 ? 16 : (len == 3 ? 22 : (len == 2 ? 30 : 65));
+                    int cand = dpCost[j] + sylCost;
+                    if (cand < dpCost[i])
+                    {
+                        dpCost[i] = cand;
+                        dpPrev[i] = j;
+                        dpIsSyllable[i] = true;
+                    }
+                }
+            }
+        }
+
+        if (dpCost[n] == inf)
+        {
+            outputTokens = [];
+            return false;
+        }
+
+        var tokens = new List<string>();
+        int maxRawLen = 0;
+        int cur = n;
+        while (cur > 0)
+        {
+            int p = dpPrev[cur];
+            string slice = lower[p..cur];
+            if (slice.Length > maxRawLen)
+            {
+                maxRawLen = slice.Length;
+            }
+
+            tokens.Add(dpIsSyllable[cur] ? "qq" + slice : slice);
+            cur = p;
+        }
+
+        if (maxRawLen < 2)
+        {
+            outputTokens = [];
+            return false;
+        }
+
+        tokens.Reverse();
+        outputTokens = tokens;
         return true;
     }
 

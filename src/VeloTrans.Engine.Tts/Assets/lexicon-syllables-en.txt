@@ -1,0 +1,1931 @@
+qqa ə
+qqab æ b
+qqable ə b ᵊ l
+qqack æ k
+qqad æ d
+qqaf æ f
+qqag æ ɡ
+qqai A
+qqak æ k
+qqal æ l
+qqam æ m
+qqan æ n
+qqana ɑ n ə
+qqance ə n s
+qqand æ n d
+qqang æ ŋ
+qqank æ ŋ k
+qqant æ n t
+qqap æ p
+qqar ɑ ɹ
+qqara ɑ ɹ ə
+qqark ɑ ɹ k
+qqart ɑ ɹ t
+qqas æ s
+qqash æ ʃ
+qqast æ s t
+qqat æ t
+qqata ɑ t ə
+qqath æ θ
+qqau ɔ
+qqav æ v
+qqax æ k s
+qqaz æ z
+qqb b
+qqba b ɑ
+qqbad b æ d
+qqbai b I
+qqbak b æ k
+qqbal b ɑ l
+qqbam b æ m
+qqban b æ n
+qqband b æ n d
+qqbao b W
+qqbap b æ p
+qqbar b ɑ ɹ
+qqbark b ɑ ɹ k
+qqbart b ɑ ɹ t
+qqbas b æ s
+qqbat b æ t
+qqbav b æ v
+qqbax b æ k s
+qqbb b
+qqbe b ɛ
+qqbed b ɛ d
+qqbei b A
+qqbek b ɛ k
+qqbel b ɛ l
+qqbem b ɛ m
+qqben b ɛ n
+qqbend b ɛ n d
+qqbent b ɛ n t
+qqbep b ɛ p
+qqber b ɜ ɹ
+qqberg b ɜ ɹ ɡ
+qqbes b ɛ s
+qqbet b ɛ t
+qqbev b ɛ v
+qqbex b ɛ k s
+qqbi b i
+qqbian b j ɛ n
+qqbid b ɪ d
+qqbik b ɪ k
+qqbil b ɪ l
+qqbim b ɪ m
+qqbin b ɪ n
+qqbind b I n d
+qqbip b ɪ p
+qqbir b ɜ ɹ
+qqbis b ɪ s
+qqbit b ɪ t
+qqbits b ɪ t s
+qqbiv b ɪ v
+qqbix b ɪ k s
+qqbla b l ɑ
+qqble b l ɛ
+qqbli b l i
+qqblo b l O
+qqblu b l u
+qqbly b l i
+qqbo b O
+qqbod b ɑ d
+qqbok b ɑ k
+qqbol b O l
+qqbom b ɑ m
+qqbon b ɑ n
+qqbond b ɑ n d
+qqbop b ɑ p
+qqbor b ɔ ɹ
+qqbos b ɑ s
+qqbot b ɑ t
+qqbov b ɑ v
+qqbox b ɑ k s
+qqbra b ɹ ɑ
+qqbre b ɹ ɛ
+qqbrel b ɹ ɛ l
+qqbri b ɹ i
+qqbro b ɹ O
+qqbru b ɹ u
+qqbry b ɹ i
+qqbu b u
+qqbud b ʌ d
+qqbuk b ʌ k
+qqbul b ʌ l
+qqbum b ʌ m
+qqbun b ʌ n
+qqbup b ʌ p
+qqbur b ɜ ɹ
+qqburg b ɜ ɹ ɡ
+qqbus b ʌ s
+qqbut b ʌ t
+qqbuv b ʌ v
+qqbux b ʌ k s
+qqby b i
+qqc k
+qqca k ə
+qqcad k æ d
+qqcak k æ k
+qqcal k æ l
+qqcam k æ m
+qqcan k æ n
+qqcap k æ p
+qqcar k ɑ ɹ
+qqcart k ɑ ɹ t
+qqcas k æ s
+qqcat k æ t
+qqcav k æ v
+qqcax k æ k s
+qqce s ɛ
+qqced s ɛ d
+qqcek s ɛ k
+qqcel s ɛ l
+qqcem s ɛ m
+qqcen s ɛ n
+qqcent s ɛ n t
+qqcep s ɛ p
+qqcer s ɜ ɹ
+qqces s ɛ s
+qqcet s ɛ t
+qqcev s ɛ v
+qqcex s ɛ k s
+qqch ʧ
+qqcha ʧ ɑ
+qqchad ʧ æ d
+qqchak ʧ æ k
+qqchal ʧ ɑ l
+qqcham ʧ æ m
+qqchan ʧ æ n
+qqchao ʧ W
+qqchap ʧ æ p
+qqchar ʧ ɑ ɹ
+qqchas ʧ æ s
+qqchat ʧ æ t
+qqchav ʧ æ v
+qqchax ʧ æ k s
+qqche ʧ ɛ
+qqched ʧ ɛ d
+qqchek ʧ ɛ k
+qqchel ʧ ɛ l
+qqchem ʧ ɛ m
+qqchen ʧ ə n
+qqcheng ʧ ə ŋ
+qqchep ʧ ɛ p
+qqcher ʧ ɜ ɹ
+qqches ʧ ɛ s
+qqchet ʧ ɛ t
+qqchev ʧ ɛ v
+qqchex ʧ ɛ k s
+qqchi ʧ i
+qqchid ʧ ɪ d
+qqchik ʧ ɪ k
+qqchil ʧ ɪ l
+qqchim ʧ ɪ m
+qqchin ʧ ɪ n
+qqchip ʧ ɪ p
+qqchir ʧ ɜ ɹ
+qqchis ʧ ɪ s
+qqchit ʧ ɪ t
+qqchiv ʧ ɪ v
+qqchix ʧ ɪ k s
+qqcho ʧ O
+qqchod ʧ ɑ d
+qqchok ʧ ɑ k
+qqchol ʧ O l
+qqchom ʧ ɑ m
+qqchon ʧ ɑ n
+qqchop ʧ ɑ p
+qqchor ʧ ɔ ɹ
+qqchos ʧ ɑ s
+qqchot ʧ ɑ t
+qqchou ʧ O
+qqchov ʧ ɑ v
+qqchox ʧ ɑ k s
+qqchu ʧ u
+qqchud ʧ ʌ d
+qqchuk ʧ ʌ k
+qqchul ʧ ʌ l
+qqchum ʧ ʌ m
+qqchun ʧ ʌ n
+qqchup ʧ ʌ p
+qqchur ʧ ɜ ɹ
+qqchus ʧ ʌ s
+qqchut ʧ ʌ t
+qqchuv ʧ ʌ v
+qqchux ʧ ʌ k s
+qqchy ʧ i
+qqci s i
+qqcid s ɪ d
+qqcik s ɪ k
+qqcil s ɪ l
+qqcim s ɪ m
+qqcin s ɪ n
+qqcip s ɪ p
+qqcir s ɜ ɹ
+qqcis s ɪ s
+qqcit s ɪ t
+qqciv s ɪ v
+qqcix s ɪ k s
+qqck k
+qqcla k l ɑ
+qqcle k l ɛ
+qqcli k l i
+qqclo k l O
+qqclu k l u
+qqcly k l i
+qqco k O
+qqcod k ɑ d
+qqcok k ɑ k
+qqcol k O l
+qqcom k ɑ m
+qqcon k ɑ n
+qqcop k ɑ p
+qqcor k ɔ ɹ
+qqcos k ɑ s
+qqcot k ɑ t
+qqcov k ɑ v
+qqcox k ɑ k s
+qqcra k ɹ ə
+qqcre k ɹ ɛ
+qqcri k ɹ i
+qqcro k ɹ O
+qqcru k ɹ u
+qqcry k ɹ i
+qqct k t
+qqcu k u
+qqcud k ʌ d
+qqcuk k ʌ k
+qqcul k ʌ l
+qqcum k ʌ m
+qqcun k ʌ n
+qqcup k ʌ p
+qqcur k ɜ ɹ
+qqcus k ʌ s
+qqcut k ʌ t
+qqcuv k ʌ v
+qqcux k ʌ k s
+qqcy s I
+qqd d
+qqda d ə
+qqdad d æ d
+qqdai d I
+qqdak d æ k
+qqdal d ɑ l
+qqdam d æ m
+qqdan d æ n
+qqdao d W
+qqdap d æ p
+qqdar d ɑ ɹ
+qqdark d ɑ ɹ k
+qqdart d ɑ ɹ t
+qqdas d æ s
+qqdat d æ t
+qqdav d æ v
+qqdax d æ k s
+qqdd d
+qqde d ɛ
+qqded d ɛ d
+qqdek d ɛ k
+qqdel d ɛ l
+qqdem d ɛ m
+qqden d ɛ n
+qqdent d ɛ n t
+qqdep d ɛ p
+qqder d ɜ ɹ
+qqdes d ɛ s
+qqdet d ɛ t
+qqdev d ɛ v
+qqdex d ɛ k s
+qqdi d i
+qqdian d j ɛ n
+qqdid d ɪ d
+qqdik d ɪ k
+qqdil d ɪ l
+qqdim d ɪ m
+qqdin d ɪ n
+qqdip d ɪ p
+qqdir d ɜ ɹ
+qqdis d ɪ s
+qqdit d ɪ t
+qqdiv d ɪ v
+qqdix d ɪ k s
+qqdo d O
+qqdod d ɑ d
+qqdok d ɑ k
+qqdol d O l
+qqdom d ɑ m
+qqdon d ɑ n
+qqdong d O ŋ
+qqdop d ɑ p
+qqdor d ɔ ɹ
+qqdos d ɑ s
+qqdot d ɑ t
+qqdou d O
+qqdov d ɑ v
+qqdox d ɑ k s
+qqdra d ɹ ɑ
+qqdre d ɹ ɛ
+qqdrel d ɹ ɛ l
+qqdri d ɹ i
+qqdro d ɹ O
+qqdru d ɹ u
+qqdry d ɹ i
+qqds d z
+qqdu d u
+qqdud d ʌ d
+qqduk d ʌ k
+qqdul d ʌ l
+qqdum d ʌ m
+qqdun d ʌ n
+qqduo d w ɔ
+qqdup d ʌ p
+qqdur d ɜ ɹ
+qqdus d ʌ s
+qqdut d ʌ t
+qqduv d ʌ v
+qqdux d ʌ k s
+qqdy d i
+qqe ɛ
+qqea i
+qqeb ɛ b
+qqeck ɛ k
+qqed ɛ d
+qqee i
+qqef ɛ f
+qqeg ɛ ɡ
+qqei A
+qqek ɛ k
+qqel ɛ l
+qqem ɛ m
+qqen ɛ n
+qqena ɛ n ə
+qqence ə n s
+qqend ɛ n d
+qqeng ɛ ŋ
+qqenk ɛ ŋ k
+qqent ɛ n t
+qqep ɛ p
+qqer ɜ ɹ
+qqera ɛ ɹ ə
+qqerk ɜ ɹ k
+qqert ɜ ɹ t
+qqes ɛ s
+qqesh ɛ ʃ
+qqest ɛ s t
+qqet ɛ t
+qqeta ɛ t ə
+qqeth ɛ θ
+qqeu j u
+qqev ɛ v
+qqex ɛ k s
+qqez ɛ z
+qqf f
+qqfa f ɑ
+qqfad f æ d
+qqfak f æ k
+qqfal f ɑ l
+qqfam f æ m
+qqfan f æ n
+qqfap f æ p
+qqfar f ɑ ɹ
+qqfas f æ s
+qqfat f æ t
+qqfav f æ v
+qqfax f æ k s
+qqfe f ɛ
+qqfed f ɛ d
+qqfei f A
+qqfek f ɛ k
+qqfel f ɛ l
+qqfem f ɛ m
+qqfen f ɛ n
+qqfep f ɛ p
+qqfer f ɜ ɹ
+qqfes f ɛ s
+qqfet f ɛ t
+qqfev f ɛ v
+qqfex f ɛ k s
+qqff f
+qqfi f i
+qqfid f ɪ d
+qqfield f i l d
+qqfik f ɪ k
+qqfil f ɪ l
+qqfim f ɪ m
+qqfin f ɪ n
+qqfind f I n d
+qqfip f ɪ p
+qqfir f ɜ ɹ
+qqfis f ɪ s
+qqfit f ɪ t
+qqfiv f ɪ v
+qqfix f ɪ k s
+qqfla f l ɑ
+qqfle f l ɛ
+qqfli f l i
+qqflo f l O
+qqflu f l u
+qqfly f l i
+qqfo f O
+qqfod f ɑ d
+qqfok f ɑ k
+qqfol f O l
+qqfom f ɑ m
+qqfon f ɑ n
+qqfond f ɑ n d
+qqfop f ɑ p
+qqfor f ɔ ɹ
+qqford f ɔ ɹ d
+qqfort f ɔ ɹ t
+qqfos f ɑ s
+qqfot f ɑ t
+qqfov f ɑ v
+qqfox f ɑ k s
+qqfra f ɹ ɑ
+qqfre f ɹ ɛ
+qqfri f ɹ i
+qqfro f ɹ O
+qqfru f ɹ u
+qqfry f ɹ i
+qqft f t
+qqfu f u
+qqfud f ʌ d
+qqfuk f ʌ k
+qqful f ʌ l
+qqfum f ʌ m
+qqfun f ʌ n
+qqfup f ʌ p
+qqfur f ɜ ɹ
+qqfus f ʌ s
+qqfut f ʌ t
+qqfuv f ʌ v
+qqfux f ʌ k s
+qqfy f i
+qqg ɡ
+qqga ɡ ə
+qqgad ɡ æ d
+qqgai ɡ I
+qqgak ɡ æ k
+qqgal ɡ ɑ l
+qqgam ɡ æ m
+qqgan ɡ æ n
+qqgao ɡ W
+qqgap ɡ æ p
+qqgar ɡ ɑ ɹ
+qqgas ɡ æ s
+qqgat ɡ æ t
+qqgav ɡ æ v
+qqgax ɡ æ k s
+qqge ʤ ɛ
+qqged ɡ ɛ d
+qqgei ɡ A
+qqgek ɡ ɛ k
+qqgel ɡ ɛ l
+qqgem ɡ ɛ m
+qqgen ʤ ɛ n
+qqgent ʤ ɛ n t
+qqgep ɡ ɛ p
+qqger ɡ ɜ ɹ
+qqges ɡ ɛ s
+qqget ɡ ɛ t
+qqgev ɡ ɛ v
+qqgex ɡ ɛ k s
+qqgg ɡ
+qqgha ɡ ə
+qqghe ɡ ɛ
+qqghi ɡ i
+qqghib ɡ ɪ b
+qqgho ɡ O
+qqghu ɡ u
+qqghy ɡ i
+qqgi ɡ i
+qqgid ɡ ɪ d
+qqgik ɡ ɪ k
+qqgil ɡ ɪ l
+qqgim ɡ ɪ m
+qqgin ɡ ɪ n
+qqgip ɡ ɪ p
+qqgir ɡ ɜ ɹ
+qqgis ɡ ɪ s
+qqgit ɡ ɪ t
+qqgiv ɡ ɪ v
+qqgix ɡ ɪ k s
+qqgla ɡ l ɑ
+qqgle ɡ l ɛ
+qqgli ɡ l i
+qqglo ɡ l O
+qqglu ɡ l u
+qqgly ɡ l i
+qqgo ɡ O
+qqgod ɡ ɑ d
+qqgok ɡ ɑ k
+qqgol ɡ O l
+qqgom ɡ ɑ m
+qqgon ɡ ɑ n
+qqgong ɡ O ŋ
+qqgop ɡ ɑ p
+qqgor ɡ ɔ ɹ
+qqgos ɡ ɑ s
+qqgot ɡ ɑ t
+qqgou ɡ O
+qqgov ɡ ɑ v
+qqgox ɡ ɑ k s
+qqgra ɡ ɹ ɑ
+qqgre ɡ ɹ ɛ
+qqgrel ɡ ɹ ɛ l
+qqgri ɡ ɹ i
+qqgro ɡ ɹ O
+qqgru ɡ ɹ u
+qqgry ɡ ɹ i
+qqgu ɡ u
+qqgud ɡ ʌ d
+qqguk ɡ ʌ k
+qqgul ɡ ʌ l
+qqgum ɡ ʌ m
+qqgun ɡ ʌ n
+qqguo ɡ w ɔ
+qqgup ɡ ʌ p
+qqgur ɡ ɜ ɹ
+qqgus ɡ ʌ s
+qqgut ɡ ʌ t
+qqguv ɡ ʌ v
+qqgux ɡ ʌ k s
+qqgy ɡ i
+qqh h
+qqha h ɑ
+qqhad h æ d
+qqhai h I
+qqhak h æ k
+qqhal h ɑ l
+qqham h æ m
+qqhan h æ n
+qqhand h æ n d
+qqhao h W
+qqhap h æ p
+qqhar h ɑ ɹ
+qqhark h ɑ ɹ k
+qqhart h ɑ ɹ t
+qqhas h æ s
+qqhat h æ t
+qqhav h æ v
+qqhax h æ k s
+qqhe h ɛ
+qqhed h ɛ d
+qqhei h A
+qqheim h I m
+qqhek h ɛ k
+qqhel h ɛ l
+qqhem h ɛ m
+qqhen h ɛ n
+qqhep h ɛ p
+qqher h ɜ ɹ
+qqhes h ɛ s
+qqhet h ɛ t
+qqhev h ɛ v
+qqhex h ɛ k s
+qqhi h i
+qqhid h ɪ d
+qqhik h ɪ k
+qqhil h ɪ l
+qqhim h ɪ m
+qqhin h ɪ n
+qqhip h ɪ p
+qqhir h ɜ ɹ
+qqhis h ɪ s
+qqhit h ɪ t
+qqhiv h ɪ v
+qqhix h ɪ k s
+qqho h O
+qqhod h ɑ d
+qqhok h ɑ k
+qqhol h O l
+qqhom h ɑ m
+qqhon h ɑ n
+qqhong h O ŋ
+qqhop h ɑ p
+qqhor h ɔ ɹ
+qqhos h ɑ s
+qqhot h ɑ t
+qqhou h O
+qqhov h ɑ v
+qqhox h ɑ k s
+qqhu h u
+qqhud h ʌ d
+qqhuk h ʌ k
+qqhul h ʌ l
+qqhum h ʌ m
+qqhun h ʌ n
+qqhuo h w ɔ
+qqhup h ʌ p
+qqhur h ɜ ɹ
+qqhus h ʌ s
+qqhut h ʌ t
+qqhuv h ʌ v
+qqhux h ʌ k s
+qqhy h i
+qqi ɪ
+qqia i ə
+qqib ɪ b
+qqible ə b ᵊ l
+qqica i k ə
+qqick ɪ k
+qqico i k O
+qqid ɪ d
+qqie i
+qqif ɪ f
+qqig ɪ ɡ
+qqik ɪ k
+qqiko i k O
+qqil ɪ l
+qqim ɪ m
+qqin ɪ n
+qqina i n ə
+qqind ɪ n d
+qqing ɪ ŋ
+qqink ɪ ŋ k
+qqint ɪ n t
+qqio i O
+qqip ɪ p
+qqir ɜ ɹ
+qqira i ɹ ə
+qqirk ɜ ɹ k
+qqirt ɜ ɹ t
+qqis ɪ s
+qqish ɪ ʃ
+qqist ɪ s t
+qqit ɪ t
+qqita i t ə
+qqith ɪ θ
+qqiu i u
+qqiv ɪ v
+qqix ɪ k s
+qqiz ɪ z
+qqj ʤ
+qqja ʤ ɑ
+qqjad ʤ æ d
+qqjak ʤ æ k
+qqjal ʤ ɑ l
+qqjam ʤ æ m
+qqjan ʤ æ n
+qqjap ʤ æ p
+qqjar ʤ ɑ ɹ
+qqjas ʤ æ s
+qqjat ʤ æ t
+qqjav ʤ æ v
+qqjax ʤ æ k s
+qqje ʤ ɛ
+qqjed ʤ ɛ d
+qqjek ʤ ɛ k
+qqjel ʤ ɛ l
+qqjem ʤ ɛ m
+qqjen ʤ ɛ n
+qqjep ʤ ɛ p
+qqjer ʤ ɜ ɹ
+qqjes ʤ ɛ s
+qqjet ʤ ɛ t
+qqjev ʤ ɛ v
+qqjex ʤ ɛ k s
+qqji ʤ i
+qqjian ʤ j ɛ n
+qqjid ʤ ɪ d
+qqjik ʤ ɪ k
+qqjil ʤ ɪ l
+qqjim ʤ ɪ m
+qqjin ʤ ɪ n
+qqjing ʤ ɪ ŋ
+qqjip ʤ ɪ p
+qqjir ʤ ɜ ɹ
+qqjis ʤ ɪ s
+qqjit ʤ ɪ t
+qqjiv ʤ ɪ v
+qqjix ʤ ɪ k s
+qqjo ʤ O
+qqjod ʤ ɑ d
+qqjok ʤ ɑ k
+qqjol ʤ O l
+qqjom ʤ ɑ m
+qqjon ʤ ɑ n
+qqjop ʤ ɑ p
+qqjor ʤ ɔ ɹ
+qqjos ʤ ɑ s
+qqjot ʤ ɑ t
+qqjov ʤ ɑ v
+qqjox ʤ ɑ k s
+qqju ʤ u
+qqjuan ʤ ʊ ɛ n
+qqjud ʤ ʌ d
+qqjuk ʤ ʌ k
+qqjul ʤ ʌ l
+qqjum ʤ ʌ m
+qqjun ʤ ʌ n
+qqjup ʤ ʌ p
+qqjur ʤ ɜ ɹ
+qqjus ʤ ʌ s
+qqjut ʤ ʌ t
+qqjuv ʤ ʌ v
+qqjux ʤ ʌ k s
+qqjy ʤ i
+qqk k
+qqka k ɑ
+qqkad k æ d
+qqkai k I
+qqkak k æ k
+qqkal k ɑ l
+qqkam k æ m
+qqkan k æ n
+qqkao k W
+qqkap k æ p
+qqkar k ɑ ɹ
+qqkart k ɑ ɹ t
+qqkas k æ s
+qqkat k æ t
+qqkav k æ v
+qqkax k æ k s
+qqke k ɛ
+qqked k ɛ d
+qqkei k A
+qqkek k ɛ k
+qqkel k ɛ l
+qqkem k ɛ m
+qqken k ɛ n
+qqkent k ɛ n t
+qqkep k ɛ p
+qqker k ɜ ɹ
+qqkes k ɛ s
+qqket k ɛ t
+qqkev k ɛ v
+qqkex k ɛ k s
+qqki k i
+qqkid k ɪ d
+qqkik k ɪ k
+qqkil k ɪ l
+qqkim k ɪ m
+qqkin k ɪ n
+qqkind k I n d
+qqkip k ɪ p
+qqkir k ɜ ɹ
+qqkis k ɪ s
+qqkit k ɪ t
+qqkits k ɪ t s
+qqkiv k ɪ v
+qqkix k ɪ k s
+qqkk k
+qqkla k l ə
+qqkle k l ɛ
+qqkli k l i
+qqkling k l ɪ ŋ
+qqklo k l O
+qqklu k l u
+qqkly k l i
+qqkna n ə
+qqkne n ɛ
+qqkni n i
+qqkno n O
+qqknu n u
+qqkny n i
+qqko k O
+qqkod k ɑ d
+qqkok k ɑ k
+qqkol k O l
+qqkom k ɑ m
+qqkon k ɑ n
+qqkong k O ŋ
+qqkop k ɑ p
+qqkor k ɔ ɹ
+qqkos k ɑ s
+qqkot k ɑ t
+qqkou k O
+qqkov k ɑ v
+qqkox k ɑ k s
+qqkra k ɹ ɑ
+qqkre k ɹ ɛ
+qqkrel k ɹ ɛ l
+qqkri k ɹ i
+qqkro k ɹ O
+qqkru k ɹ u
+qqkry k ɹ i
+qqks k s
+qqkto k t O
+qqku k u
+qqkud k ʌ d
+qqkuk k ʌ k
+qqkul k ʌ l
+qqkum k ʌ m
+qqkun k ʌ n
+qqkuo k w ɔ
+qqkup k ʌ p
+qqkur k ɜ ɹ
+qqkuro k u ɹ O
+qqkus k ʌ s
+qqkut k ʌ t
+qqkuv k ʌ v
+qqkux k ʌ k s
+qqky k I
+qql l
+qqla l ɑ
+qqlad l æ d
+qqlai l I
+qqlak l æ k
+qqlal l ɑ l
+qqlam l æ m
+qqlan l æ n
+qqland l æ n d
+qqlao l W
+qqlap l æ p
+qqlar l ɑ ɹ
+qqlark l ɑ ɹ k
+qqlas l ə s
+qqlat l æ t
+qqlav l æ v
+qqlax l æ k s
+qqld l d
+qqle l ɛ
+qqled l ɛ d
+qqlei l A
+qqlek l ɛ k
+qqlel l ɛ l
+qqlem l ɛ m
+qqlen l ɛ n
+qqlend l ɛ n d
+qqlent l ɛ n t
+qqlep l ɛ p
+qqler l ɜ ɹ
+qqles l ɛ s
+qqless l ə s
+qqlet l ɛ t
+qqlev l ɛ v
+qqlex l ɛ k s
+qqli l i
+qqlian l j ɛ n
+qqlid l ɪ d
+qqlik l ɪ k
+qqlil l ɪ l
+qqlim l ɪ m
+qqlin l ɪ n
+qqlind l ɪ n d
+qqling l ɪ ŋ
+qqlip l ɪ p
+qqlir l ɜ ɹ
+qqlis l ɪ s
+qqlit l ɪ t
+qqliv l ɪ v
+qqlix l ɪ k s
+qqll l
+qqlla l ə
+qqlle l ɛ
+qqlli l i
+qqllo l O
+qqllu l u
+qqlo l O
+qqlod l ɑ d
+qqlok l ɑ k
+qqlol l O l
+qqlom l ɑ m
+qqlon l ə n
+qqlong l O ŋ
+qqlop l ɑ p
+qqlor l ɔ ɹ
+qqlos l O s
+qqlot l ɑ t
+qqlou l O
+qqlov l ɑ v
+qqlox l ɑ k s
+qqlt l t
+qqlu l u
+qqlud l ʌ d
+qqluk l ʌ k
+qqlul l ʌ l
+qqlum l ʌ m
+qqlun l ʌ n
+qqluo l w ɔ
+qqlup l ʌ p
+qqlur l ɜ ɹ
+qqlus l ʌ s
+qqlut l ʌ t
+qqluv l ʌ v
+qqlux l ʌ k s
+qqly l I
+qqm m
+qqma m ɑ
+qqmad m æ d
+qqmai m I
+qqmak m æ k
+qqmal m ɑ l
+qqmam m æ m
+qqman m æ n
+qqmao m W
+qqmap m æ p
+qqmar m ɑ ɹ
+qqmark m ɑ ɹ k
+qqmart m ɑ ɹ t
+qqmas m æ s
+qqmat m æ t
+qqmav m æ v
+qqmax m æ k s
+qqme m ɛ
+qqmed m ɛ d
+qqmei m A
+qqmek m ɛ k
+qqmel m ɛ l
+qqmem m ɛ m
+qqmen m ɛ n
+qqmend m ɛ n d
+qqment m ə n t
+qqmep m ɛ p
+qqmer m ɜ ɹ
+qqmes m ɛ s
+qqmet m ɛ t
+qqmev m ɛ v
+qqmex m ɛ k s
+qqmi m i
+qqmian m j ɛ n
+qqmid m ɪ d
+qqmik m ɪ k
+qqmil m ɪ l
+qqmim m ɪ m
+qqmin m ɪ n
+qqmind m I n d
+qqming m ɪ ŋ
+qqmip m ɪ p
+qqmir m ɜ ɹ
+qqmis m ɪ s
+qqmit m ɪ t
+qqmiv m ɪ v
+qqmix m ɪ k s
+qqmm m
+qqmma m ə
+qqmmo m O
+qqmo m O
+qqmod m ɑ d
+qqmok m ɑ k
+qqmol m O l
+qqmom m ɑ m
+qqmon m ɑ n
+qqmop m ɑ p
+qqmor m ɔ ɹ
+qqmort m ɔ ɹ t
+qqmos m ɑ s
+qqmot m ɑ t
+qqmou m O
+qqmov m ɑ v
+qqmox m ɑ k s
+qqmu m u
+qqmud m ʌ d
+qqmuk m ʌ k
+qqmul m ʌ l
+qqmum m ʌ m
+qqmun m ʌ n
+qqmup m ʌ p
+qqmur m ɜ ɹ
+qqmus m ʌ s
+qqmut m ʌ t
+qqmuv m ʌ v
+qqmux m ʌ k s
+qqmy m I
+qqn n
+qqna n ə
+qqnad n æ d
+qqnai n I
+qqnak n æ k
+qqnal n ɑ l
+qqnam n æ m
+qqnan n æ n
+qqnao n W
+qqnap n æ p
+qqnar n ɑ ɹ
+qqnas n ə s
+qqnat n æ t
+qqnav n æ v
+qqnax n æ k s
+qqnd n d
+qqne n ɛ
+qqned n ɛ d
+qqnek n ɛ k
+qqnel n ɛ l
+qqnem n ɛ m
+qqnen n ɛ n
+qqnep n ɛ p
+qqner n ɜ ɹ
+qqnes n ɛ s
+qqness n ə s
+qqnet n ɛ t
+qqnev n ɛ v
+qqnex n ɛ k s
+qqng ŋ
+qqni n i
+qqnian n j ɛ n
+qqnid n ɪ d
+qqnik n ɪ k
+qqnil n ɪ l
+qqnim n ɪ m
+qqnin n ɪ n
+qqning n ɪ ŋ
+qqnip n ɪ p
+qqnir n ɜ ɹ
+qqnis n ɪ s
+qqnit n ɪ t
+qqnits n ɪ t s
+qqniv n ɪ v
+qqnix n ɪ k s
+qqnk ŋ k
+qqnn n
+qqnna n ə
+qqnno n O
+qqno n O
+qqnod n ɑ d
+qqnok n ɑ k
+qqnol n O l
+qqnom n ɑ m
+qqnon n ɑ n
+qqnop n ɑ p
+qqnor n ɔ ɹ
+qqnos n O s
+qqnot n ɑ t
+qqnov n ɑ v
+qqnox n ɑ k s
+qqnt n t
+qqnu n u
+qqnud n ʌ d
+qqnuk n ʌ k
+qqnul n ʌ l
+qqnum n ʌ m
+qqnun n ʌ n
+qqnuo n w ɔ
+qqnup n ʌ p
+qqnur n ɜ ɹ
+qqnus n ʌ s
+qqnut n ʌ t
+qqnuv n ʌ v
+qqnux n ʌ k s
+qqny n i
+qqo O
+qqoa O
+qqob ɑ b
+qqock ɑ k
+qqod ɑ d
+qqof ɑ f
+qqog ɑ ɡ
+qqoi Y
+qqok ɑ k
+qqol ɑ l
+qqom ɑ m
+qqon ɑ n
+qqona O n ə
+qqond ɑ n d
+qqong ɑ ŋ
+qqonk ɑ ŋ k
+qqont ɑ n t
+qqoo u
+qqop ɑ p
+qqor ɔ ɹ
+qqora ɔ ɹ ə
+qqork ɔ ɹ k
+qqort ɔ ɹ t
+qqos ɑ s
+qqosh ɑ ʃ
+qqost ɑ s t
+qqot ɑ t
+qqota O t ə
+qqoth ɑ θ
+qqou W
+qqov ɑ v
+qqox ɑ k s
+qqoy Y
+qqoz ɑ z
+qqp p
+qqpa p ɑ
+qqpad p æ d
+qqpai p I
+qqpak p æ k
+qqpal p ɑ l
+qqpam p æ m
+qqpan p æ n
+qqpao p W
+qqpap p æ p
+qqpar p ɑ ɹ
+qqpark p ɑ ɹ k
+qqpart p ɑ ɹ t
+qqpas p æ s
+qqpat p æ t
+qqpav p æ v
+qqpax p æ k s
+qqpe p ɛ
+qqped p ɛ d
+qqpei p A
+qqpek p ɛ k
+qqpel p ɛ l
+qqpem p ɛ m
+qqpen p ɛ n
+qqpent p ɛ n t
+qqpep p ɛ p
+qqper p ɜ ɹ
+qqpes p ɛ s
+qqpet p ɛ t
+qqpev p ɛ v
+qqpex p ɛ k s
+qqph f
+qqpha f ə
+qqphe f ɛ
+qqphi f i
+qqpho f O
+qqphu f u
+qqphy f i
+qqpi p i
+qqpian p j ɛ n
+qqpid p ɪ d
+qqpik p ɪ k
+qqpil p ɪ l
+qqpim p ɪ m
+qqpin p ɪ n
+qqpip p ɪ p
+qqpir p ɜ ɹ
+qqpis p ɪ s
+qqpit p ɪ t
+qqpiv p ɪ v
+qqpix p ɪ k s
+qqpla p l ɑ
+qqple p l ɛ
+qqpli p l i
+qqplo p l O
+qqplu p l u
+qqply p l i
+qqpo p O
+qqpod p ɑ d
+qqpok p ɑ k
+qqpol p O l
+qqpom p ɑ m
+qqpon p ɑ n
+qqpond p ɑ n d
+qqpop p ɑ p
+qqpor p ɔ ɹ
+qqport p ɔ ɹ t
+qqpos p ɑ s
+qqpot p ɑ t
+qqpou p O
+qqpov p ɑ v
+qqpox p ɑ k s
+qqpp p
+qqpra p ɹ ɑ
+qqpre p ɹ ɛ
+qqprel p ɹ ɛ l
+qqpri p ɹ i
+qqpro p ɹ O
+qqpru p ɹ u
+qqpry p ɹ i
+qqps p s
+qqpt p t
+qqpu p u
+qqpud p ʌ d
+qqpuk p ʌ k
+qqpul p ʌ l
+qqpum p ʌ m
+qqpun p ʌ n
+qqpup p ʌ p
+qqpur p ɜ ɹ
+qqpus p ʌ s
+qqput p ʌ t
+qqpuv p ʌ v
+qqpux p ʌ k s
+qqpy p I
+qqq k
+qqqian ʧ j ɛ n
+qqqing ʧ ɪ ŋ
+qqqua k w ə
+qqquan ʧ ʊ ɛ n
+qqque k w ɛ
+qqqui k w i
+qqquo k w O
+qqquu k w u
+qqquy k w i
+qqr ɹ
+qqra ɹ ə
+qqrad ɹ æ d
+qqrak ɹ æ k
+qqral ɹ ɑ l
+qqram ɹ æ m
+qqran ɹ æ n
+qqrap ɹ æ p
+qqrar ɹ ɑ ɹ
+qqras ɹ ə s
+qqrat ɹ æ t
+qqrav ɹ æ v
+qqrax ɹ æ k s
+qqre ɹ ɛ
+qqred ɹ ɛ d
+qqrek ɹ ɛ k
+qqrel ɹ ɛ l
+qqrem ɹ ɛ m
+qqren ɹ ɛ n
+qqrent ɹ ɛ n t
+qqrep ɹ ɛ p
+qqrer ɹ ɜ ɹ
+qqres ɹ ɛ s
+qqret ɹ ɛ t
+qqrev ɹ ɛ v
+qqrex ɹ ɛ k s
+qqri ɹ i
+qqrid ɹ ɪ d
+qqrik ɹ ɪ k
+qqril ɹ ɪ l
+qqrim ɹ ɪ m
+qqrin ɹ ɪ n
+qqrip ɹ ɪ p
+qqrir ɹ ɜ ɹ
+qqris ɹ ɪ s
+qqrit ɹ ɪ t
+qqriv ɹ ɪ v
+qqrix ɹ ɪ k s
+qqrk ɹ k
+qqrm ɹ m
+qqrn ɹ n
+qqro ɹ O
+qqrod ɹ ɑ d
+qqrok ɹ ɑ k
+qqrol ɹ O l
+qqrom ɹ ɑ m
+qqron ɹ ə n
+qqrop ɹ ɑ p
+qqror ɹ ɔ ɹ
+qqros ɹ O s
+qqrot ɹ ɑ t
+qqrou ɹ O
+qqrov ɹ ɑ v
+qqrox ɹ ɑ k s
+qqrr ɹ
+qqrra ɹ ə
+qqrro ɹ O
+qqrt ɹ t
+qqru ɹ u
+qqrud ɹ ʌ d
+qqruk ɹ ʌ k
+qqrul ɹ ʌ l
+qqrum ɹ ʌ m
+qqrun ɹ ʌ n
+qqruo ɹ w ɔ
+qqrup ɹ ʌ p
+qqrur ɹ ɜ ɹ
+qqrus ɹ ʌ s
+qqrut ɹ ʌ t
+qqruv ɹ ʌ v
+qqrux ɹ ʌ k s
+qqry ɹ i
+qqs s
+qqsa s ɑ
+qqsad s æ d
+qqsai s I
+qqsak s æ k
+qqsal s ɑ l
+qqsam s æ m
+qqsan s æ n
+qqsand s æ n d
+qqsao s W
+qqsap s æ p
+qqsar s ɑ ɹ
+qqsas s æ s
+qqsat s æ t
+qqsav s æ v
+qqsax s æ k s
+qqse s ɛ
+qqsed s ɛ d
+qqsek s ɛ k
+qqsel s ɛ l
+qqsem s ɛ m
+qqsen s ɛ n
+qqsend s ɛ n d
+qqsent s ɛ n t
+qqsep s ɛ p
+qqser s ɜ ɹ
+qqses s ɛ s
+qqset s ɛ t
+qqsev s ɛ v
+qqsex s ɛ k s
+qqsh ʃ
+qqsha ʃ ɑ
+qqshad ʃ æ d
+qqshak ʃ æ k
+qqshal ʃ ɑ l
+qqsham ʃ æ m
+qqshan ʃ æ n
+qqshao ʃ W
+qqshap ʃ æ p
+qqshar ʃ ɑ ɹ
+qqshas ʃ æ s
+qqshat ʃ æ t
+qqshav ʃ æ v
+qqshax ʃ æ k s
+qqshe ʃ ɛ
+qqshed ʃ ɛ d
+qqshek ʃ ɛ k
+qqshel ʃ ɛ l
+qqshem ʃ ɛ m
+qqshen ʃ ə n
+qqsheng ʃ ə ŋ
+qqshep ʃ ɛ p
+qqsher ʃ ɜ ɹ
+qqshes ʃ ɛ s
+qqshet ʃ ɛ t
+qqshev ʃ ɛ v
+qqshex ʃ ɛ k s
+qqshi ʃ i
+qqshid ʃ ɪ d
+qqshik ʃ ɪ k
+qqshil ʃ ɪ l
+qqshim ʃ ɪ m
+qqshin ʃ ɪ n
+qqship ʃ ɪ p
+qqshir ʃ ɜ ɹ
+qqshis ʃ ɪ s
+qqshit ʃ ɪ t
+qqshiv ʃ ɪ v
+qqshix ʃ ɪ k s
+qqsho ʃ O
+qqshod ʃ ɑ d
+qqshok ʃ ɑ k
+qqshol ʃ O l
+qqshom ʃ ɑ m
+qqshon ʃ ɑ n
+qqshop ʃ ɑ p
+qqshor ʃ ɔ ɹ
+qqshos ʃ ɑ s
+qqshot ʃ ɑ t
+qqshou ʃ O
+qqshov ʃ ɑ v
+qqshox ʃ ɑ k s
+qqshu ʃ u
+qqshud ʃ ʌ d
+qqshuk ʃ ʌ k
+qqshul ʃ ʌ l
+qqshum ʃ ʌ m
+qqshun ʃ ʌ n
+qqshup ʃ ʌ p
+qqshur ʃ ɜ ɹ
+qqshus ʃ ʌ s
+qqshut ʃ ʌ t
+qqshuv ʃ ʌ v
+qqshux ʃ ʌ k s
+qqshy ʃ i
+qqsi s i
+qqsid s ɪ d
+qqsik s ɪ k
+qqsil s ɪ l
+qqsim s ɪ m
+qqsin s ɪ n
+qqsion ʒ ə n
+qqsip s ɪ p
+qqsir s ɜ ɹ
+qqsis s ɪ s
+qqsit s ɪ t
+qqsiv s ɪ v
+qqsix s ɪ k s
+qqsk s k
+qqska s k ɑ
+qqske s k ɛ
+qqski s k i
+qqsko s k O
+qqsku s k u
+qqsky s k i
+qqsla s l ɑ
+qqsle s l ɛ
+qqsli s l i
+qqslo s l O
+qqslu s l u
+qqsly s l i
+qqsma s m ə
+qqsme s m ɛ
+qqsmi s m i
+qqsmo s m O
+qqsmu s m u
+qqsmy s m i
+qqsna s n ə
+qqsne s n ɛ
+qqsni s n i
+qqsno s n O
+qqsnu s n u
+qqsny s n i
+qqso s O
+qqsod s ɑ d
+qqsok s ɑ k
+qqsol s O l
+qqsom s ɑ m
+qqson s ɑ n
+qqsong s O ŋ
+qqsop s ɑ p
+qqsor s ɔ ɹ
+qqsort s ɔ ɹ t
+qqsos s ɑ s
+qqsot s ɑ t
+qqsou s O
+qqsov s O v
+qqsox s ɑ k s
+qqsp s p
+qqspa s p ɑ
+qqspe s p ɛ
+qqspi s p i
+qqspo s p O
+qqspu s p u
+qqspy s p i
+qqss s
+qqssa s ə
+qqsso s O
+qqst s t
+qqsta s t ɑ
+qqste s t ɛ
+qqstein s t I n
+qqsti s t i
+qqsto s t O
+qqstu s t u
+qqsty s t i
+qqsu s u
+qqsud s ʌ d
+qqsuk s ʌ k
+qqsul s ʌ l
+qqsum s ʌ m
+qqsun s ʌ n
+qqsuo s w ɔ
+qqsup s ʌ p
+qqsur s ɜ ɹ
+qqsus s ʌ s
+qqsut s ʌ t
+qqsuv s ʌ v
+qqsux s ʌ k s
+qqswa s w ə
+qqswe s w ɛ
+qqswi s w i
+qqswo s w O
+qqswu s w u
+qqswy s w i
+qqsy s ɪ
+qqt t
+qqta t ɑ
+qqtad t æ d
+qqtai t I
+qqtak t æ k
+qqtal t ɑ l
+qqtam t æ m
+qqtan t æ n
+qqtao t W
+qqtap t æ p
+qqtar t ɑ ɹ
+qqtart t ɑ ɹ t
+qqtas t ə s
+qqtat t æ t
+qqtav t æ v
+qqtax t æ k s
+qqte t ɛ
+qqted t ɛ d
+qqtek t ɛ k
+qqtel t ɛ l
+qqtem t ɛ m
+qqten t ɛ n
+qqtend t ɛ n d
+qqtent t ɛ n t
+qqtep t ɛ p
+qqter t ɜ ɹ
+qqtes t ɛ s
+qqtet t ɛ t
+qqtev t ɛ v
+qqtex t ɛ k s
+qqth θ
+qqtha θ ə
+qqthad θ æ d
+qqthak θ æ k
+qqthal θ ɑ l
+qqtham θ æ m
+qqthan θ æ n
+qqthap θ æ p
+qqthar θ ɑ ɹ
+qqthas θ æ s
+qqthat θ æ t
+qqthav θ æ v
+qqthax θ æ k s
+qqthe θ ɛ
+qqthed θ ɛ d
+qqthek θ ɛ k
+qqthel θ ɛ l
+qqthem θ ɛ m
+qqthen θ ɛ n
+qqthep θ ɛ p
+qqther θ ɜ ɹ
+qqthes θ ɛ s
+qqthet θ ɛ t
+qqthev θ ɛ v
+qqthex θ ɛ k s
+qqthi θ i
+qqthid θ ɪ d
+qqthik θ ɪ k
+qqthil θ ɪ l
+qqthim θ ɪ m
+qqthin θ ɪ n
+qqthip θ ɪ p
+qqthir θ ɜ ɹ
+qqthis θ ɪ s
+qqthit θ ɪ t
+qqthiv θ ɪ v
+qqthix θ ɪ k s
+qqtho θ O
+qqthod θ ɑ d
+qqthok θ ɑ k
+qqthol θ O l
+qqthom θ ɑ m
+qqthon θ ɑ n
+qqthop θ ɑ p
+qqthor θ ɔ ɹ
+qqthos θ ɑ s
+qqthot θ ɑ t
+qqthov θ ɑ v
+qqthox θ ɑ k s
+qqthu θ u
+qqthud θ ʌ d
+qqthuk θ ʌ k
+qqthul θ ʌ l
+qqthum θ ʌ m
+qqthun θ ʌ n
+qqthup θ ʌ p
+qqthur θ ɜ ɹ
+qqthus θ ʌ s
+qqthut θ ʌ t
+qqthuv θ ʌ v
+qqthux θ ʌ k s
+qqthy θ i
+qqti t i
+qqtian t j ɛ n
+qqtid t ɪ d
+qqtik t ɪ k
+qqtil t ɪ l
+qqtim t ɪ m
+qqtin t ɪ n
+qqtion ʃ ə n
+qqtip t ɪ p
+qqtir t ɜ ɹ
+qqtis t ɪ s
+qqtit t ɪ t
+qqtiv t ɪ v
+qqtix t ɪ k s
+qqto t O
+qqtod t ɑ d
+qqtok t ɑ k
+qqtol t O l
+qqtom t ɑ m
+qqton t ɑ n
+qqtong t O ŋ
+qqtop t ɑ p
+qqtor t ɔ ɹ
+qqtort t ɔ ɹ t
+qqtos t O s
+qqtot t ɑ t
+qqtou t O
+qqtov t ɑ v
+qqtox t ɑ k s
+qqtra t ɹ ɑ
+qqtrad t ɹ æ d
+qqtrak t ɹ æ k
+qqtral t ɹ ɑ l
+qqtram t ɹ æ m
+qqtran t ɹ æ n
+qqtrap t ɹ æ p
+qqtrar t ɹ ɑ ɹ
+qqtras t ɹ æ s
+qqtrat t ɹ æ t
+qqtrav t ɹ æ v
+qqtrax t ɹ æ k s
+qqtre t ɹ ɛ
+qqtred t ɹ ɛ d
+qqtrek t ɹ ɛ k
+qqtrel t ɹ ɛ l
+qqtrem t ɹ ɛ m
+qqtren t ɹ ɛ n
+qqtrep t ɹ ɛ p
+qqtrer t ɹ ɜ ɹ
+qqtres t ɹ ɛ s
+qqtret t ɹ ɛ t
+qqtrev t ɹ ɛ v
+qqtrex t ɹ ɛ k s
+qqtri t ɹ i
+qqtrid t ɹ ɪ d
+qqtrik t ɹ ɪ k
+qqtril t ɹ ɪ l
+qqtrim t ɹ ɪ m
+qqtrin t ɹ ɪ n
+qqtrip t ɹ ɪ p
+qqtrir t ɹ ɜ ɹ
+qqtris t ɹ ɪ s
+qqtrit t ɹ ɪ t
+qqtriv t ɹ ɪ v
+qqtrix t ɹ ɪ k s
+qqtro t ɹ O
+qqtrod t ɹ ɑ d
+qqtrok t ɹ ɑ k
+qqtrol t ɹ O l
+qqtrom t ɹ ɑ m
+qqtron t ɹ ɑ n
+qqtrop t ɹ ɑ p
+qqtror t ɹ ɔ ɹ
+qqtros t ɹ ɑ s
+qqtrot t ɹ ɑ t
+qqtrov t ɹ ɑ v
+qqtrox t ɹ ɑ k s
+qqtru t ɹ u
+qqtrud t ɹ ʌ d
+qqtruk t ɹ ʌ k
+qqtrul t ɹ ʌ l
+qqtrum t ɹ ʌ m
+qqtrun t ɹ ʌ n
+qqtrup t ɹ ʌ p
+qqtrur t ɹ ɜ ɹ
+qqtrus t ɹ ʌ s
+qqtrut t ɹ ʌ t
+qqtruv t ɹ ʌ v
+qqtrux t ɹ ʌ k s
+qqtry t ɹ i
+qqts t s
+qqtsuk t s u k
+qqtt t
+qqtta t ə
+qqtto t O
+qqtu t u
+qqtud t ʌ d
+qqtuk t ʌ k
+qqtul t ʌ l
+qqtum t ʌ m
+qqtun t ʌ n
+qqtuo t w ɔ
+qqtup t ʌ p
+qqtur t ɜ ɹ
+qqtus t ʌ s
+qqtut t ʌ t
+qqtuv t ʌ v
+qqtux t ʌ k s
+qqty t i
+qqu ʊ
+qqua u ə
+qqub ʌ b
+qquck ʌ k
+qqud ʌ d
+qque u
+qquf ʌ f
+qqug ʌ ɡ
+qqui u i
+qquk ʌ k
+qqul ʌ l
+qqum ʌ m
+qqun ʌ n
+qqund ʌ n d
+qqung ʌ ŋ
+qqunk ʌ ŋ k
+qqunt ʌ n t
+qquo u O
+qqup ʌ p
+qqur ɜ ɹ
+qqura ʊ ɹ ə
+qqurk ɜ ɹ k
+qqurt ɜ ɹ t
+qqus ʌ s
+qqush ʌ ʃ
+qqust ʌ s t
+qqut ʌ t
+qquth ʌ θ
+qquv ʌ v
+qqux ʌ k s
+qquz ʌ z
+qqv v
+qqva v ɑ
+qqvad v æ d
+qqvak v æ k
+qqval v ɑ l
+qqvam v æ m
+qqvan v æ n
+qqvap v æ p
+qqvar v ɑ ɹ
+qqvas v æ s
+qqvat v æ t
+qqvav v æ v
+qqvax v æ k s
+qqve v ɛ
+qqved v ɛ d
+qqvek v ɛ k
+qqvel v ɛ l
+qqvem v ɛ m
+qqven v ɛ n
+qqvend v ɛ n d
+qqvent v ɛ n t
+qqvep v ɛ p
+qqver v ɜ ɹ
+qqves v ɛ s
+qqvet v ɛ t
+qqvev v ɛ v
+qqvex v ɛ k s
+qqvi v i
+qqvid v ɪ d
+qqvik v ɪ k
+qqvil v ɪ l
+qqvim v ɪ m
+qqvin v ɪ n
+qqvip v ɪ p
+qqvir v ɜ ɹ
+qqvis v ɪ s
+qqvit v ɪ t
+qqvits v ɪ t s
+qqviv v ɪ v
+qqvix v ɪ k s
+qqvo v O
+qqvod v ɑ d
+qqvok v ɑ k
+qqvol v O l
+qqvom v ɑ m
+qqvon v ɑ n
+qqvop v ɑ p
+qqvor v ɔ ɹ
+qqvos v O s
+qqvot v ɑ t
+qqvov v ɑ v
+qqvox v ɑ k s
+qqvu v u
+qqvud v ʌ d
+qqvuk v ʌ k
+qqvul v ʌ l
+qqvum v ʌ m
+qqvun v ʌ n
+qqvup v ʌ p
+qqvur v ɜ ɹ
+qqvus v ʌ s
+qqvut v ʌ t
+qqvuv v ʌ v
+qqvux v ʌ k s
+qqvy v i
+qqw w
+qqwa w ɑ
+qqwad w æ d
+qqwak w æ k
+qqwal w ɑ l
+qqwam w æ m
+qqwan w æ n
+qqwang w ɑ ŋ
+qqwap w æ p
+qqwar w ɑ ɹ
+qqwas w æ s
+qqwat w æ t
+qqwav w æ v
+qqwax w æ k s
+qqwe w ɛ
+qqwed w ɛ d
+qqwei w A
+qqwek w ɛ k
+qqwel w ɛ l
+qqwem w ɛ m
+qqwen w ɛ n
+qqwent w ɛ n t
+qqwep w ɛ p
+qqwer w ɜ ɹ
+qqwes w ɛ s
+qqwet w ɛ t
+qqwev w ɛ v
+qqwex w ɛ k s
+qqwha w ə
+qqwhe w ɛ
+qqwhi w i
+qqwho w O
+qqwhu w u
+qqwhy w i
+qqwi w i
+qqwid w ɪ d
+qqwik w ɪ k
+qqwil w ɪ l
+qqwim w ɪ m
+qqwin w ɪ n
+qqwind w ɪ n d
+qqwip w ɪ p
+qqwir w ɜ ɹ
+qqwis w ɪ s
+qqwit w ɪ t
+qqwiv w ɪ v
+qqwix w ɪ k s
+qqwo w O
+qqwod w ɑ d
+qqwok w ɑ k
+qqwol w O l
+qqwom w ɑ m
+qqwon w ɑ n
+qqwood w ʊ d
+qqwop w ɑ p
+qqwor w ɔ ɹ
+qqwos w ɑ s
+qqwot w ɑ t
+qqwov w ɑ v
+qqwox w ɑ k s
+qqwra ɹ ə
+qqwre ɹ ɛ
+qqwri ɹ i
+qqwro ɹ O
+qqwru ɹ u
+qqwry ɹ i
+qqwu w u
+qqwud w ʌ d
+qqwuk w ʌ k
+qqwul w ʌ l
+qqwum w ʌ m
+qqwun w ʌ n
+qqwup w ʌ p
+qqwur w ɜ ɹ
+qqwus w ʌ s
+qqwut w ʌ t
+qqwuv w ʌ v
+qqwux w ʌ k s
+qqwy w i
+qqx k s
+qqxa z ə
+qqxe z ɛ
+qqxi z i
+qqxian ʃ j ɛ n
+qqxiao ʃ j W
+qqxing ʃ ɪ ŋ
+qqxo z O
+qqxt k s t
+qqxu z u
+qqxuan ʃ ʊ ɛ n
+qqxy z i
+qqy i
+qqya j ɑ
+qqyang j ɑ ŋ
+qqye j ɛ
+qqyi j i
+qqyo j O
+qqyong j O ŋ
+qqyu j u
+qqyuan j ʊ ɛ n
+qqyy j i
+qqz z
+qqza z ɑ
+qqzad z æ d
+qqzai z I
+qqzak z æ k
+qqzal z ɑ l
+qqzam z æ m
+qqzan z æ n
+qqzao z W
+qqzap z æ p
+qqzar z ɑ ɹ
+qqzas z æ s
+qqzat z æ t
+qqzav z æ v
+qqzax z æ k s
+qqze z ɛ
+qqzed z ɛ d
+qqzek z ɛ k
+qqzel z ɛ l
+qqzem z ɛ m
+qqzen z ɛ n
+qqzep z ɛ p
+qqzer z ɜ ɹ
+qqzes z ɛ s
+qqzet z ɛ t
+qqzev z ɛ v
+qqzex z ɛ k s
+qqzha ʤ ɑ
+qqzhao ʤ W
+qqzhe ʤ ɛ
+qqzheng ʤ ə ŋ
+qqzhi ʤ i
+qqzho ʤ O
+qqzhou ʤ O
+qqzhu ʤ u
+qqzhy ʤ i
+qqzi z i
+qqzid z ɪ d
+qqzik z ɪ k
+qqzil z ɪ l
+qqzim z ɪ m
+qqzin z ɪ n
+qqzip z ɪ p
+qqzir z ɜ ɹ
+qqzis z ɪ s
+qqzit z ɪ t
+qqziv z ɪ v
+qqzix z ɪ k s
+qqzo z O
+qqzod z ɑ d
+qqzok z ɑ k
+qqzol z O l
+qqzom z ɑ m
+qqzon z ɑ n
+qqzong z O ŋ
+qqzop z ɑ p
+qqzor z ɔ ɹ
+qqzos z ɑ s
+qqzot z ɑ t
+qqzou z O
+qqzov z ɑ v
+qqzox z ɑ k s
+qqzu z u
+qqzud z ʌ d
+qqzuk z ʌ k
+qqzul z ʌ l
+qqzum z ʌ m
+qqzun z ʌ n
+qqzuo z w ɔ
+qqzup z ʌ p
+qqzur z ɜ ɹ
+qqzus z ʌ s
+qqzut z ʌ t
+qqzuv z ʌ v
+qqzux z ʌ k s
+qqzy z i
+qqzz z
