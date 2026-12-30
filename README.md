@@ -81,12 +81,21 @@ flowchart TB
 
 ## 快速开始
 
-### 1. 环境要求
-- Windows 10 2004 (19041) / Windows 11 x64
-- 从源码构建需安装 **.NET 10 SDK**
+### 方式一：普通用户安装版（推荐）
+1. 前往 [GitHub Releases](https://github.com/edwyj/VeloTrans/releases) 下载 **`VeloTrans-Setup-x.y.z-x64.exe`**（默认无需管理员权限，安装至 `%LocalAppData%\Programs\VeloTrans`）。
+2. 双击安装，自动创建开始菜单与桌面快捷方式（可选开机自启）。
+3. 首次启动若未检测到离线模型，会自动弹出**图形化引导窗口**：支持切换 **Hugging Face / ModelScope（国内加速）**、断点续传、一键下载全部缺失组件（LLM / TTS / OCR）。
+   - 安装版将配置与离线模型保存在 `%LocalAppData%\VeloTrans\`，覆盖升级不丢配置、不重下模型；卸载时可选择是否保留。
+   - 若需绿色便携模式，下载 `VeloTrans-x.y.z-win-x64-portable.zip` 解压即可（内含 `portable.flag`，配置与模型均存放在程序同目录）。
 
-### 2. 下载离线运行时与模型
-克隆仓库后运行一键拉取脚本，自动下载 `llama-server`（Vulkan）、`Hy-MT3-1.8B-Q4_K_M.gguf`、Kokoro v1.1 FP32、Supertonic 3 int8 与 PP-OCRv6 到 `runtime/`：
+### 方式二：从源码构建
+
+#### 1. 环境要求
+- Windows 10 2004 (19041) / Windows 11 x64
+- 从源码构建需安装 **.NET 10 SDK**（如需编译安装包需 Inno Setup 6）
+
+#### 2. 下载离线运行时与模型
+克隆仓库后可直接启动应用在图形界面下载，或运行一键拉取脚本到 `runtime/`：
 
 ```powershell
 # 全部下载（默认 Hugging Face）
@@ -103,7 +112,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-runtime.ps1 -O
 
 详见 [runtime/README.md](runtime/README.md)。
 
-### 3. 编译与运行测试
+#### 3. 编译与运行测试
 
 ```powershell
 # Release 编译
@@ -116,15 +125,16 @@ dotnet test tests/VeloTrans.Tests/VeloTrans.Tests.csproj -c Release --no-build -
 dotnet test tests/VeloTrans.Tests/VeloTrans.Tests.csproj -c Release --no-build
 ```
 
-### 4. 打包绿色便携版
+#### 4. 打包安装包与便携版
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1 -CreatePortableZip
 ```
 
 输出位于 `dist/`：
-- `dist/VeloTrans-win-x64-lite`：不含大模型的轻量主程序包（~230 MB，自包含 .NET 10 运行时）。
-- `dist/VeloTrans-win-x64-full`：包含全部离线运行时与模型的完整绿色包（~2.18 GB）；重打包会自动备份并保留已有 `config.json`。
+- `dist/VeloTrans-Setup-0.1.0-x64.exe`：标准 Windows 安装程序（Inno Setup）。
+- `dist/VeloTrans-0.1.0-win-x64-portable.zip`：轻量便携压缩包（自包含 .NET 10 运行时）。
+- `dist/VeloTrans-win-x64-lite` / `dist/VeloTrans-win-x64-full`：便携目录（重打包会自动保留已有 `config.json`）。
 
 ---
 

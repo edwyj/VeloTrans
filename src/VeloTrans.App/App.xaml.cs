@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using VeloTrans.App.Runtime;
 using VeloTrans.Core;
 using VeloTrans.Core.Configuration;
 using VeloTrans.Core.Engines;
@@ -39,6 +40,7 @@ public partial class App : Wpf.Application
     private TrayController? _tray;
     private TranslateWindow? _window;
     private SettingsWindow? _settings;
+    private ModelManagerWindow? _modelManager;
     private ThemeManager? _theme;
     private bool _exiting;
     private int _selectionBusy;
@@ -124,6 +126,17 @@ public partial class App : Wpf.Application
         }
 
         _settings = null;
+
+        try
+        {
+            _modelManager?.Close();
+        }
+        catch (Exception ex)
+        {
+            Trace.WriteLine($"[VeloTrans] 模型管理窗关闭异常（忽略）：{ex.Message}");
+        }
+
+        _modelManager = null;
 
         // 2. 隐藏并释放托盘图标
         DisposeQuietly(_tray, "NotifyIcon");
@@ -240,6 +253,7 @@ public partial class App : Wpf.Application
         _tray.OpenWindowRequested += ShowWindow;
         _tray.SelectionRequested += CaptureSelection;
         _tray.ScreenshotOcrRequested += InvokeScreenshotOcr;
+        _tray.ModelManagerRequested += () => OpenModelManager(isFirstRunOnboarding: false);
         _tray.SettingsRequested += OpenSettings;
         _tray.DeviceModeRequested += OnDeviceModeRequested;
         _tray.ReleaseRequested += OnReleaseRequested;
@@ -280,6 +294,12 @@ public partial class App : Wpf.Application
                 Trace.WriteLine($"[VeloTrans] TTS 后台预热跳过：{ex.Message}");
             }
         });
+
+        // 首次启动若未检测到核心翻译引擎（LLM）资产，自动弹出图形化引导下载窗。
+        if (RuntimeAssetManager.HasMissingCoreAssets(_config))
+        {
+            Dispatcher.BeginInvoke(new Action(() => OpenModelManager(isFirstRunOnboarding: true)));
+        }
     }
 
     private (AppConfig Config, ConfigService? Service, string? Warning) LoadConfiguration()
@@ -547,6 +567,7 @@ public partial class App : Wpf.Application
             // 不设 Owner：浮窗会临时置顶抢前台，被它拥有的窗口会跟着置顶。
             var window = new SettingsWindow { Commit = CommitSettings };
             window.RecordingChanged += paused => _hotkeyBinder?.SetPaused(paused);
+            window.ModelManagerRequested += () => OpenModelManager(isFirstRunOnboarding: false);
             // 录制中途直接关窗时焦点事件不保证送达：这里兜底恢复全局热键。
             window.Closed += (_, _) =>
             {
@@ -572,6 +593,56 @@ public partial class App : Wpf.Application
         }
 
         _settings.Activate();
+    }
+
+    /// <summary>打开离线模型管理 / 首次引导窗（单例）。</summary>
+    private void OpenModelManager(bool isFirstRunOnboarding)
+    {
+        if (_exiting)
+        {
+            return;
+        }
+
+        if (_window is { IsVisible: true, IsPinned: false })
+        {
+            _window.HideCard();
+        }
+
+        if (_modelManager is null)
+        {
+            var window = new ModelManagerWindow(_config, isFirstRunOnboarding);
+            window.AssetsUpdated += () =>
+            {
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        if (!_exiting && _tts is MultilingualTtsEngine multi)
+                        {
+                            await multi.WarmupAsync().ConfigureAwait(false);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Trace.WriteLine($"[VeloTrans] 下载后 TTS 预热跳过：{ex.Message}");
+                    }
+                });
+            };
+            window.Closed += (_, _) => _modelManager = null;
+            _modelManager = window;
+        }
+        else
+        {
+            _modelManager.RefreshStatus();
+        }
+
+        _modelManager.Show();
+        if (_modelManager.WindowState == Wpf.WindowState.Minimized)
+        {
+            _modelManager.WindowState = Wpf.WindowState.Normal;
+        }
+
+        _modelManager.Activate();
     }
 
     /// <summary>

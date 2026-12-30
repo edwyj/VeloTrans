@@ -1,11 +1,12 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using VeloTrans.Core.Paths;
 
 namespace VeloTrans.Core.Configuration;
 
 /// <summary>
-/// config.json 的读写服务（绿色便携配置，与主程序同目录）。
-/// 加载时若目标文件不存在：优先从相邻/上级目录的 config.example.json 读取，否则使用默认 <see cref="AppConfig"/>；两种情况都会自动写出 config.json。
+/// config.json 的读写服务（便携模式与主程序同目录，安装模式位于 <c>%LocalAppData%\VeloTrans</c>）。
+/// 加载时若目标文件不存在：优先从相邻/上级目录或程序目录的 config.example.json 读取，否则使用默认 <see cref="AppConfig"/>；两种情况都会自动写出 config.json。
 /// </summary>
 public sealed class ConfigService
 {
@@ -43,12 +44,12 @@ public sealed class ConfigService
     }
 
     /// <summary>
-    /// 加载配置。<paramref name="path"/> 为 null 时使用 <c>AppContext.BaseDirectory/config.json</c>。
+    /// 加载配置。<paramref name="path"/> 为 null 时自动选择便携目录或安装数据目录（<see cref="PathResolver.GetDataDirectory"/>）下的 <c>config.json</c>。
     /// 文件不存在时会自动生成并写出默认 config.json。
     /// </summary>
     public static ConfigService Load(string? path = null)
     {
-        path = Path.GetFullPath(path ?? Path.Combine(AppContext.BaseDirectory, "config.json"));
+        path = Path.GetFullPath(path ?? Path.Combine(PathResolver.GetDataDirectory(), "config.json"));
         string directory = Path.GetDirectoryName(path)!;
 
         if (File.Exists(path))
@@ -60,6 +61,15 @@ public sealed class ConfigService
         AppConfig config = AppConfig.CreateDefault();
         ConfigSource source = ConfigSource.Defaults;
         string? examplePath = FindExampleConfig(directory);
+        if (examplePath is null)
+        {
+            string appDirExample = Path.Combine(AppContext.BaseDirectory, "config.example.json");
+            if (File.Exists(appDirExample))
+            {
+                examplePath = appDirExample;
+            }
+        }
+
         if (examplePath is not null)
         {
             config = ReadFile(examplePath);

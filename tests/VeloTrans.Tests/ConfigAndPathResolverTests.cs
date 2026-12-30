@@ -263,4 +263,51 @@ public class ConfigAndPathResolverTests
     {
         Assert.ThrowsAny<ArgumentException>(() => PathResolver.ResolvePath(input!));
     }
+
+    [Fact]
+    public void InstalledMode_MarkerFlags_PortableTakesPrecedence()
+    {
+        string dir = TempDir();
+        Assert.False(PathResolver.IsInstalledMode(dir));
+
+        File.WriteAllText(Path.Combine(dir, PathResolver.InstalledMarkerFileName), "");
+        Assert.True(PathResolver.IsInstalledMode(dir));
+
+        File.WriteAllText(Path.Combine(dir, PathResolver.PortableMarkerFileName), "");
+        Assert.False(PathResolver.IsInstalledMode(dir));
+    }
+
+    [Fact]
+    public void GetDataDirectory_InstalledVsPortable_ReturnsExpectedPaths()
+    {
+        string appDir = TempDir();
+        string fakeLocalAppData = TempDir();
+
+        Assert.Equal(Path.GetFullPath(appDir), PathResolver.GetDataDirectory(appDir, fakeLocalAppData));
+
+        File.WriteAllText(Path.Combine(appDir, PathResolver.InstalledMarkerFileName), "");
+        string expectedDataDir = Path.Combine(fakeLocalAppData, "VeloTrans");
+        Assert.Equal(expectedDataDir, PathResolver.GetDataDirectory(appDir, fakeLocalAppData));
+        Assert.Equal(expectedDataDir, PathResolver.GetRuntimeBaseDirectory(appDir, fakeLocalAppData));
+    }
+
+    [Fact]
+    public void ResolvePath_InstalledMode_PrefersDataDirThenAppDir()
+    {
+        string appDir = TempDir();
+        string fakeLocalAppData = TempDir();
+        File.WriteAllText(Path.Combine(appDir, PathResolver.InstalledMarkerFileName), "");
+
+        string expectedInData = Path.Combine(fakeLocalAppData, "VeloTrans", "runtime", "llama", "llama-server.exe");
+        Assert.Equal(expectedInData, PathResolver.ResolvePath("runtime/llama/llama-server.exe", appDir, fakeLocalAppData));
+
+        string inApp = Path.Combine(appDir, "runtime", "llama", "llama-server.exe");
+        Directory.CreateDirectory(Path.GetDirectoryName(inApp)!);
+        File.WriteAllText(inApp, "app");
+        Assert.Equal(inApp, PathResolver.ResolvePath("runtime/llama/llama-server.exe", appDir, fakeLocalAppData));
+
+        Directory.CreateDirectory(Path.GetDirectoryName(expectedInData)!);
+        File.WriteAllText(expectedInData, "data");
+        Assert.Equal(expectedInData, PathResolver.ResolvePath("runtime/llama/llama-server.exe", appDir, fakeLocalAppData));
+    }
 }

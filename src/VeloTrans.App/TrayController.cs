@@ -38,6 +38,9 @@ internal sealed class TrayController : IDisposable
     /// <summary>请求执行截图 OCR 翻译（与截图热键相同的动作）。</summary>
     public event Action? ScreenshotOcrRequested;
 
+    /// <summary>请求打开离线模型管理窗。</summary>
+    public event Action? ModelManagerRequested;
+
     /// <summary>请求打开设置窗。</summary>
     public event Action? SettingsRequested;
 
@@ -81,6 +84,9 @@ internal sealed class TrayController : IDisposable
         _ocrItem.Click += (_, _) => ScreenshotOcrRequested?.Invoke();
         UpdateHotkeyHints(inputPopupHotkey, selectionHotkey, screenshotOcrHotkey);
 
+        WpfControls.MenuItem modelsItem = new() { Header = "离线模型管理…" };
+        modelsItem.Click += (_, _) => ModelManagerRequested?.Invoke();
+
         WpfControls.MenuItem settingsItem = new() { Header = "设置…" };
         settingsItem.Click += (_, _) => SettingsRequested?.Invoke();
 
@@ -102,6 +108,7 @@ internal sealed class TrayController : IDisposable
                 deviceModeItem,
                 releaseItem,
                 new WpfControls.Separator(),
+                modelsItem,
                 settingsItem,
                 exitItem,
             },

@@ -1,7 +1,9 @@
 param(
     [string]$Configuration = "Release",
     [string]$Runtime = "win-x64",
-    [switch]$SkipFull
+    [switch]$SkipFull,
+    [switch]$SkipInstaller,
+    [switch]$CreatePortableZip
 )
 
 $ErrorActionPreference = "Stop"
@@ -9,9 +11,14 @@ $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $slnPath = Join-Path $repoRoot "VeloTrans.sln"
 $appProj = Join-Path $repoRoot "src\VeloTrans.App\VeloTrans.App.csproj"
+$issPath = Join-Path $repoRoot "installer\VeloTrans.iss"
 if (-not (Test-Path $slnPath) -or -not (Test-Path $appProj)) {
     throw "Cannot locate VeloTrans.sln or VeloTrans.App.csproj under $repoRoot"
 }
+
+[xml]$projXml = Get-Content $appProj -Raw -Encoding UTF8
+$appVersion = ($projXml.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ } | Select-Object -First 1)
+if (-not $appVersion) { $appVersion = "0.1.0" }
 
 $distRoot = Join-Path $repoRoot "dist"
 $liteDir = Join-Path $distRoot "VeloTrans-$Runtime-lite"
@@ -33,7 +40,7 @@ if (Test-Path $liteDir) { Remove-Item $liteDir -Recurse -Force }
 if ((-not $SkipFull) -and (Test-Path $fullDir)) { Remove-Item $fullDir -Recurse -Force }
 New-Item -ItemType Directory -Path $liteDir -Force | Out-Null
 
-Write-Host "==> Publishing VeloTrans.App ($Configuration, $Runtime, self-contained)..."
+Write-Host "==> Publishing VeloTrans.App ($Configuration, $Runtime, self-contained, v$appVersion)..."
 dotnet publish $appProj `
     -c $Configuration `
     -r $Runtime `
@@ -54,8 +61,9 @@ if (Test-Path $bundledV5) {
     }
 }
 
-Write-Host "==> Copying portable config template and runtime fetcher into lite package..."
+Write-Host "==> Copying portable config template, portable.flag, and runtime fetcher into lite package..."
 Copy-Item (Join-Path $repoRoot "config.example.json") (Join-Path $liteDir "config.example.json") -Force
+New-Item -ItemType File -Path (Join-Path $liteDir "portable.flag") -Force | Out-Null
 $liteScripts = Join-Path $liteDir "scripts"
 New-Item -ItemType Directory -Path $liteScripts -Force | Out-Null
 Copy-Item (Join-Path $repoRoot "scripts\fetch-runtime.ps1") (Join-Path $liteScripts "fetch-runtime.ps1") -Force
@@ -84,6 +92,20 @@ function Get-DirSizeMB {
     return [math]::Round($bytes / 1MB, 1)
 }
 
+function Find-Iscc {
+    $candidates = @(
+        "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+        "C:\Program Files\Inno Setup 6\ISCC.exe",
+        (Join-Path $env:LOCALAPPDATA "Programs\Inno Setup 6\ISCC.exe")
+    )
+    foreach ($c in $candidates) {
+        if ($c -and (Test-Path $c)) { return $c }
+    }
+    $cmd = Get-Command iscc -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    return $null
+}
+
 if (-not $SkipFull) {
     Write-Host "==> Assembling full portable package..."
     Copy-TreeClean -Source $liteDir -Destination $fullDir
@@ -99,6 +121,7 @@ if (-not $SkipFull) {
     $required = @(
         "VeloTrans.App.exe",
         "config.example.json",
+        "portable.flag",
         "runtime\llama\llama-server.exe",
         "runtime\models\llm\Hy-MT3-1.8B-Q4_K_M.gguf",
         "runtime\models\tts\kokoro-multi-lang-v1_1\model.onnx",
@@ -122,10 +145,40 @@ if ((-not $SkipFull) -and ($null -ne $fullConfigBackup)) {
     Write-Host "==> Preserved existing config.json in full package."
 }
 
+$portableZipPath = $null
+if ($CreatePortableZip) {
+    $portableZipPath = Join-Path $distRoot "VeloTrans-$appVersion-$Runtime-portable.zip"
+    if (Test-Path $portableZipPath) { Remove-Item $portableZipPath -Force }
+    Write-Host "==> Creating portable zip: $portableZipPath"
+    Compress-Archive -Path (Join-Path $liteDir "*") -DestinationPath $portableZipPath -CompressionLevel Optimal
+}
+
+$installerPath = $null
+if (-not $SkipInstaller) {
+    $iscc = Find-Iscc
+    if ($iscc -and (Test-Path $issPath)) {
+        $installerPath = Join-Path $distRoot "VeloTrans-Setup-$appVersion-x64.exe"
+        if (Test-Path $installerPath) { Remove-Item $installerPath -Force }
+        Write-Host "==> Building Inno Setup installer via $iscc..."
+        & $iscc "/DMyAppVersion=$appVersion" "/DPublishDir=$liteDir" "/DOutputDir=$distRoot" $issPath
+        if ($LASTEXITCODE -ne 0) {
+            throw "ISCC failed with exit code $LASTEXITCODE"
+        }
+    } else {
+        Write-Host "==> [Skip] Inno Setup (ISCC.exe) not found; skipping installer generation."
+    }
+}
+
 Write-Host ""
 Write-Host "=== Build Release Summary ==="
 Write-Host ("Lite: {0} ({1} MB)" -f $liteDir, (Get-DirSizeMB $liteDir))
 if (-not $SkipFull) {
     Write-Host ("Full: {0} ({1} MB)" -f $fullDir, (Get-DirSizeMB $fullDir))
+}
+if ($portableZipPath -and (Test-Path $portableZipPath)) {
+    Write-Host ("Portable Zip: {0} ({1} MB)" -f $portableZipPath, [math]::Round((Get-Item $portableZipPath).Length / 1MB, 1))
+}
+if ($installerPath -and (Test-Path $installerPath)) {
+    Write-Host ("Installer: {0} ({1} MB)" -f $installerPath, [math]::Round((Get-Item $installerPath).Length / 1MB, 1))
 }
 Write-Host "Done."

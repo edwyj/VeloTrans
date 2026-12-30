@@ -68,6 +68,9 @@ public partial class SettingsWindow : Window
     /// <summary>任一快捷键录入框开始（true）或结束（false）录制。</summary>
     public event Action<bool>? RecordingChanged;
 
+    /// <summary>请求打开离线模型管理窗。</summary>
+    public event Action? ModelManagerRequested;
+
     /// <summary>是否有快捷键录入框正在录制。</summary>
     public bool IsRecordingHotkey => _recordingCount > 0;
 
@@ -145,6 +148,8 @@ public partial class SettingsWindow : Window
     }
 
     private void CancelButton_Click(object sender, RoutedEventArgs e) => Close();
+
+    private void ManageModelsButton_Click(object sender, RoutedEventArgs e) => ModelManagerRequested?.Invoke();
 
     /// <summary>读取表单为草稿；无法解析的数字记入 <paramref name="errors"/>（该字段取 0，不再重复报范围错误）。</summary>
     private SettingsDraft ReadForm(List<SettingsError> errors)
