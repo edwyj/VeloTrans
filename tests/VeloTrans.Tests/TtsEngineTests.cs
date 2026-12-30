@@ -318,3 +318,157 @@ public class AudioPlaybackSessionTests
         Assert.Equal(0.99f, floats[8]);
     }
 }
+
+public class EnglishOovPreprocessorTests
+{
+    private static string? FindKokoroDir()
+    {
+        DirectoryInfo? dir = new(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            string candidate = Path.Combine(dir.FullName, "runtime", "models", "tts", "kokoro-multi-lang-v1_1");
+            if (File.Exists(Path.Combine(candidate, "tokens.txt")))
+            {
+                return candidate;
+            }
+
+            dir = dir.Parent;
+        }
+
+        return null;
+    }
+
+    [Fact]
+    public void BundledTechLexicon_AllEntriesUseValidKokoroTokensAndLowercaseKeys()
+    {
+        string? kokoroDir = FindKokoroDir();
+        Assert.NotNull(kokoroDir);
+
+        string? techLexPath = EnglishOovPreprocessor.FindBundledTechLexiconPath();
+        Assert.NotNull(techLexPath);
+        Assert.True(File.Exists(techLexPath));
+
+        var validTokens = new HashSet<string>(StringComparer.Ordinal);
+        foreach (string line in File.ReadLines(Path.Combine(kokoroDir!, "tokens.txt"), System.Text.Encoding.UTF8))
+        {
+            int sep = line.LastIndexOf(' ');
+            if (sep > 0)
+            {
+                validTokens.Add(line[..sep]);
+            }
+        }
+
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        var invalidEntries = new List<string>();
+        int entryCount = 0;
+
+        foreach (string line in File.ReadLines(techLexPath!, System.Text.Encoding.UTF8))
+        {
+            if (string.IsNullOrWhiteSpace(line))
+            {
+                continue;
+            }
+
+            string[] parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            Assert.True(parts.Length >= 2, $"Invalid lexicon line: {line}");
+
+            string key = parts[0];
+            Assert.All(key, c => Assert.True(c is >= 'a' and <= 'z', $"Non-lowercase-alpha key '{key}' in tech lexicon."));
+            Assert.True(keys.Add(key), $"Duplicate key '{key}' in tech lexicon.");
+
+            for (int i = 1; i < parts.Length; i++)
+            {
+                if (!validTokens.Contains(parts[i]))
+                {
+                    invalidEntries.Add($"{key}: '{parts[i]}' (U+{(int)parts[i][0]:X4})");
+                }
+            }
+
+            entryCount++;
+        }
+
+        Assert.True(entryCount >= 150, $"Expected >= 150 entries, got {entryCount}.");
+        Assert.True(invalidEntries.Count == 0, $"Invalid phonemes found:\n{string.Join('\n', invalidEntries)}");
+    }
+
+    [Fact]
+    public void Normalize_AcronymsCamelCaseAndAlphanumeric_SplitsCleanly()
+    {
+        var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "rapid", "ocr", "net", "hy", "mt", "audio", "playback", "session",
+            "wifi", "nodejs", "csharp", "gpu", "rtx", "sharp", "and", "plus", "dot",
+        };
+        var pp = new EnglishOovPreprocessor(known);
+
+        Assert.Equal("N V M L", pp.Normalize("NVML", Language.English));
+        Assert.Equal("Rapid Ocr Net", pp.Normalize("RapidOcrNet", Language.English));
+        Assert.Equal("Hy MT three one point eight B Q four K M", pp.Normalize("Hy-MT3-1.8B-Q4_K_M", Language.English));
+        Assert.Equal("Hy MT 3 1.8 B Q 4 K M", pp.Normalize("Hy-MT3-1.8B-Q4_K_M", Language.Chinese));
+        Assert.Equal("C sharp and C plus plus and dot net", pp.Normalize("C# and C++ and .NET", Language.English));
+        Assert.Equal("wifi nodejs C I C D", pp.Normalize("Wi-Fi Node.js CI/CD", Language.English));
+    }
+
+    [Fact]
+    public void Normalize_CompoundWordsAndInflections_ResolvesWithoutOov()
+    {
+        var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "auto", "save", "cross", "platform", "playback", "super", "tonic",
+        };
+        var pp = new EnglishOovPreprocessor(known);
+
+        Assert.Equal("auto save", pp.Normalize("autosave", Language.English));
+        Assert.Equal("cross platform", pp.Normalize("crossplatform", Language.English));
+        Assert.Equal("playback", pp.Normalize("playbacks", Language.English));
+        Assert.Equal("X Y Z Z Y", pp.Normalize("xyzzy", Language.English));
+    }
+
+    [Fact]
+    public void Normalize_EnglishNumbersExpanded_ChineseNumbersPreserved()
+    {
+        var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "version", "uses", "fp", "and", "gpu",
+        };
+        var pp = new EnglishOovPreprocessor(known);
+
+        Assert.Equal(
+            "Version two uses FP thirty two and three point one four",
+            pp.Normalize("Version 2 uses FP32 and 3.14", Language.English));
+
+        Assert.Equal(
+            "使用 GPU 和 FP 32 加速，共 123 个",
+            pp.Normalize("使用 GPU 和 FP32 加速，共 123 个", Language.Chinese));
+
+        Assert.Equal("twenty twenty six", pp.Normalize("2026", Language.English));
+    }
+
+    [Fact]
+    public async Task Kokoro_EndToEnd_TechProperNounsAndAcronyms_ProduceSubstantialAudio()
+    {
+        string? kokoroDir = FindKokoroDir();
+        Assert.NotNull(kokoroDir);
+
+        AppConfig config = AppConfig.CreateDefault();
+        config.Tts.ModelDir = kokoroDir!;
+        config.Tts.SpeakerId = 0;
+
+        await using var engine = new KokoroTtsEngine(config, TimeSpan.FromSeconds(1));
+
+        TtsAudioClip gpuClip = await engine.SynthesizeToSamplesAsync("GPU acceleration with Vulkan backend.", Language.English);
+        Assert.Equal(24000, gpuClip.SampleRate);
+        Assert.True(gpuClip.Samples.Length > 24000 * 1.5, $"GPU/Vulkan clip too short: {gpuClip.Samples.Length} samples");
+        Assert.True(gpuClip.Samples.Max(Math.Abs) > 0.05f);
+
+        TtsAudioClip brandClip = await engine.SynthesizeToSamplesAsync("VeloTrans 是一个轻量级翻译软件。", Language.Chinese);
+        Assert.Equal(24000, brandClip.SampleRate);
+        Assert.True(brandClip.Samples.Length > 24000 * 1.8, $"VeloTrans clip too short: {brandClip.Samples.Length} samples");
+        Assert.True(brandClip.Samples.Max(Math.Abs) > 0.05f);
+
+        TtsAudioClip acronymClip = await engine.SynthesizeToSamplesAsync("NVML and DXGI work on RTX5060.", Language.English);
+        Assert.Equal(24000, acronymClip.SampleRate);
+        Assert.True(acronymClip.Samples.Length > 24000 * 2.0, $"Acronym clip too short: {acronymClip.Samples.Length} samples");
+        Assert.True(acronymClip.Samples.Max(Math.Abs) > 0.05f);
+    }
+}

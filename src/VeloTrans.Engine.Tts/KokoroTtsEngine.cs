@@ -43,6 +43,7 @@ public sealed class KokoroTtsEngine : ITtsEngine
     private readonly CancellationTokenSource _idleCts = new();
 
     private OfflineTts? _tts;
+    private EnglishOovPreprocessor? _oovPreprocessor;
     private int _loadedSampleRate;
     private string? _loadedModelDir;
     private CancellationTokenSource? _current;
@@ -193,12 +194,14 @@ public sealed class KokoroTtsEngine : ITtsEngine
         }
 
         Language resolved = language == Language.Auto ? LanguageDetector.Detect(content) : language;
-        (OfflineTts Tts, object NativeSync) session = await GetOrCreateAsync(ct).ConfigureAwait(false);
+        (OfflineTts Tts, EnglishOovPreprocessor Preprocessor, object NativeSync) session =
+            await GetOrCreateAsync(ct).ConfigureAwait(false);
         try
         {
+            string normalized = session.Preprocessor.Normalize(content, resolved);
             int speakerId = ResolveSpeakerId(_config.Tts.SpeakerId, resolved);
             float speed = (float)Math.Clamp(_config.Tts.Speed, 0.1, 4.0);
-            return await Task.Run(() => Generate(session.Tts, session.NativeSync, content, speakerId, speed), ct)
+            return await Task.Run(() => Generate(session.Tts, session.NativeSync, normalized, speakerId, speed), ct)
                 .ConfigureAwait(false);
         }
         finally
@@ -483,6 +486,7 @@ public sealed class KokoroTtsEngine : ITtsEngine
         {
             tts = _tts;
             _tts = null;
+            _oovPreprocessor = null;
             _loadedSampleRate = 0;
             _loadedModelDir = null;
         }
@@ -529,6 +533,7 @@ public sealed class KokoroTtsEngine : ITtsEngine
         {
             tts = _tts;
             _tts = null;
+            _oovPreprocessor = null;
             _loadedSampleRate = 0;
             _loadedModelDir = null;
         }
@@ -543,7 +548,7 @@ public sealed class KokoroTtsEngine : ITtsEngine
 
     private void Touch() => Volatile.Write(ref _lastUsedTicks, Environment.TickCount64);
 
-    private async Task<(OfflineTts Tts, object NativeSync)> GetOrCreateAsync(CancellationToken ct)
+    private async Task<(OfflineTts Tts, EnglishOovPreprocessor Preprocessor, object NativeSync)> GetOrCreateAsync(CancellationToken ct)
     {
         string modelDir = _modelDirSelector()?.Trim() ?? string.Empty;
         if (modelDir.Length == 0)
@@ -572,14 +577,17 @@ public sealed class KokoroTtsEngine : ITtsEngine
             lock (_gate)
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
-                if (_tts is not null && string.Equals(_loadedModelDir, resolved, StringComparison.OrdinalIgnoreCase))
+                if (_tts is not null
+                    && _oovPreprocessor is not null
+                    && string.Equals(_loadedModelDir, resolved, StringComparison.OrdinalIgnoreCase))
                 {
                     Touch();
-                    return (_tts, _nativeSync);
+                    return (_tts, _oovPreprocessor, _nativeSync);
                 }
 
                 stale = _tts;
                 _tts = null;
+                _oovPreprocessor = null;
                 _loadedSampleRate = 0;
                 _loadedModelDir = null;
                 Touch();
@@ -591,17 +599,19 @@ public sealed class KokoroTtsEngine : ITtsEngine
                 await Task.Run(() => DisposeNative(stale), ct).ConfigureAwait(false);
             }
 
-            OfflineTts created = await Task.Run(() => CreateNative(resolved), ct).ConfigureAwait(false);
+            (OfflineTts created, EnglishOovPreprocessor preprocessor) =
+                await Task.Run(() => CreateNative(resolved), ct).ConfigureAwait(false);
             int sampleRate = created.SampleRate;
             lock (_gate)
             {
                 if (!_disposed)
                 {
                     _tts = created;
+                    _oovPreprocessor = preprocessor;
                     _loadedSampleRate = sampleRate;
                     _loadedModelDir = resolved;
                     Touch();
-                    return (created, _nativeSync);
+                    return (created, preprocessor, _nativeSync);
                 }
             }
 
@@ -614,7 +624,7 @@ public sealed class KokoroTtsEngine : ITtsEngine
         }
     }
 
-    private static OfflineTts CreateNative(string modelDir)
+    private static (OfflineTts Tts, EnglishOovPreprocessor Preprocessor) CreateNative(string modelDir)
     {
         string P(string name) => Path.Combine(modelDir, name);
 
@@ -625,6 +635,18 @@ public sealed class KokoroTtsEngine : ITtsEngine
             new[] { "phone-zh.fst", "date-zh.fst", "number-zh.fst" }
                 .Select(P)
                 .Where(File.Exists));
+
+        string enLex = P("lexicon-us-en.txt");
+        string zhLex = P("lexicon-zh.txt");
+        string? techLex = EnglishOovPreprocessor.FindBundledTechLexiconPath();
+        string lexicon = techLex is not null
+            ? $"{enLex},{techLex},{zhLex}"
+            : $"{enLex},{zhLex}";
+
+        var englishLexicons = techLex is not null
+            ? new[] { enLex, techLex }
+            : new[] { enLex };
+        EnglishOovPreprocessor preprocessor = EnglishOovPreprocessor.LoadFromFiles(englishLexicons);
 
         var config = new OfflineTtsConfig
         {
@@ -639,7 +661,7 @@ public sealed class KokoroTtsEngine : ITtsEngine
                     Voices = P("voices.bin"),
                     Tokens = P("tokens.txt"),
                     DictDir = Directory.Exists(dictDir) ? dictDir : string.Empty,
-                    Lexicon = $"{P("lexicon-us-en.txt")},{P("lexicon-zh.txt")}",
+                    Lexicon = lexicon,
                     LengthScale = 1.0f,
                 },
             },
@@ -647,7 +669,7 @@ public sealed class KokoroTtsEngine : ITtsEngine
             SilenceScale = 0.4f,
         };
 
-        return new OfflineTts(config);
+        return (new OfflineTts(config), preprocessor);
     }
 
     private void DisposeNative(OfflineTts tts)
@@ -695,6 +717,7 @@ public sealed class KokoroTtsEngine : ITtsEngine
 
             OfflineTts tts = _tts;
             _tts = null;
+            _oovPreprocessor = null;
             _loadedSampleRate = 0;
             _loadedModelDir = null;
             return tts;
