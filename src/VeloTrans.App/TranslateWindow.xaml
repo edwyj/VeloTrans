@@ -316,32 +316,31 @@
             </Setter>
         </Style>
 
-        <!-- 强调色紧凑按钮（手动翻译触发） -->
+        <!-- 强调色主按钮（手动翻译触发，与设置窗主按钮风格统一） -->
         <Style x:Key="AccentChipButton" TargetType="{x:Type Button}" BasedOn="{StaticResource ActionChipButton}">
-            <Setter Property="Background" Value="{DynamicResource ActiveChipBrush}" />
-            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
-            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Padding" Value="11,0" />
+            <Setter Property="Background" Value="{DynamicResource AccentButtonBrush}" />
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="FontWeight" Value="Medium" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="{x:Type Button}">
                         <Border x:Name="Bd"
                                 Background="{Binding Background, RelativeSource={RelativeSource TemplatedParent}}"
-                                BorderBrush="{DynamicResource FieldFocusBorderBrush}"
-                                BorderThickness="1"
+                                BorderThickness="0"
                                 CornerRadius="6"
                                 Padding="{TemplateBinding Padding}">
                             <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Opacity" Value="0.88" />
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.90" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Opacity" Value="0.72" />
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.78" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Foreground" Value="{DynamicResource DisabledTextBrush}" />
-                                <Setter Property="Opacity" Value="0.65" />
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.50" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -535,7 +534,7 @@
                                 ToolTip="立即翻译 / 重新翻译 (Enter)">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="&#xE72A;" FontFamily="Segoe MDL2 Assets"
-                                           FontSize="11" Margin="0,0,4,0" VerticalAlignment="Center" />
+                                           FontSize="10.5" Margin="0,1,4,0" VerticalAlignment="Center" />
                                 <TextBlock Text="翻译" VerticalAlignment="Center" />
                             </StackPanel>
                         </Button>
