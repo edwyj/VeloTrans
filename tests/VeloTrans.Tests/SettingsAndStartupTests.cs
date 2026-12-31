@@ -254,6 +254,21 @@ public class SettingsAndStartupTests
         Assert.Empty(SettingsDraft.FromConfig(AppConfig.CreateDefault()).Validate());
     }
 
+    [Fact]
+    public void AutoCheckUpdates_DefaultsFalse_AndRoundTripsThroughDraft()
+    {
+        AppConfig config = AppConfig.CreateDefault();
+        Assert.False(config.Ui.AutoCheckUpdates);
+
+        SettingsDraft draft = SettingsDraft.FromConfig(config);
+        Assert.False(draft.AutoCheckUpdates);
+
+        draft.AutoCheckUpdates = true;
+        draft.ApplyTo(config);
+        Assert.True(config.Ui.AutoCheckUpdates);
+        Assert.True(SettingsDraft.FromConfig(config).AutoCheckUpdates);
+    }
+
     [Theory]
     [InlineData(nameof(SettingsDraft.TtsSpeed), 1.5, null)]
     [InlineData(nameof(SettingsDraft.TtsSpeed), 0.5, null)]

@@ -41,6 +41,7 @@
     "alwaysOnTop": false,
     "popupWidth": 480,
     "popupOutputMaxHeight": 280,
-    "collapseSource": false
+    "collapseSource": false,
+    "autoCheckUpdates": false
   }
 }

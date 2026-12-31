@@ -103,6 +103,7 @@ public class ConfigAndPathResolverTests
         service.Config.Ui.Theme = "Dark";
         service.Config.Ui.StartWithWindows = true;
         service.Config.Ui.AlwaysOnTop = true;
+        service.Config.Ui.AutoCheckUpdates = true;
         service.Save();
 
         // 序列化约定：camelCase、枚举为字符串
@@ -123,6 +124,7 @@ public class ConfigAndPathResolverTests
         Assert.Equal("Dark", reloaded.Config.Ui.Theme);
         Assert.True(reloaded.Config.Ui.StartWithWindows);
         Assert.True(reloaded.Config.Ui.AlwaysOnTop);
+        Assert.True(reloaded.Config.Ui.AutoCheckUpdates);
     }
 
     [Fact]

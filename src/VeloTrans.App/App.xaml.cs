@@ -41,6 +41,7 @@ public partial class App : Wpf.Application
     private TranslateWindow? _window;
     private SettingsWindow? _settings;
     private ModelManagerWindow? _modelManager;
+    private UpdateWindow? _updateWindow;
     private ThemeManager? _theme;
     private bool _exiting;
     private int _selectionBusy;
@@ -137,6 +138,17 @@ public partial class App : Wpf.Application
         }
 
         _modelManager = null;
+
+        try
+        {
+            _updateWindow?.Close();
+        }
+        catch (Exception ex)
+        {
+            Trace.WriteLine($"[VeloTrans] 更新窗关闭异常（忽略）：{ex.Message}");
+        }
+
+        _updateWindow = null;
 
         // 2. 隐藏并释放托盘图标
         DisposeQuietly(_tray, "NotifyIcon");
@@ -299,6 +311,46 @@ public partial class App : Wpf.Application
         if (RuntimeAssetManager.HasMissingCoreAssets(_config))
         {
             Dispatcher.BeginInvoke(new Action(() => OpenModelManager(isFirstRunOnboarding: true)));
+        }
+
+        // 仅在用户显式开启时才后台静默检查更新（默认关闭，保持 100% 离线）。
+        if (_config.Ui.AutoCheckUpdates)
+        {
+            _ = Task.Run(AutoCheckUpdatesInBackgroundAsync);
+        }
+    }
+
+    private async Task AutoCheckUpdatesInBackgroundAsync()
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            if (_exiting || !_config.Ui.AutoCheckUpdates)
+            {
+                return;
+            }
+
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            if (!AppUpdateService.ShouldRunAutoCheck(now, AppUpdateService.ReadLastCheckTimestamp()))
+            {
+                return;
+            }
+
+            UpdateCheckResult result = await AppUpdateService.CheckForUpdateAsync().ConfigureAwait(false);
+            if (result.Error is null)
+            {
+                AppUpdateService.RecordLastCheckTimestamp(now);
+            }
+
+            if (!_exiting && result.HasUpdate && result.LatestRelease is not null)
+            {
+                ReleaseInfo release = result.LatestRelease;
+                await Dispatcher.InvokeAsync(() => OpenUpdateWindow(release));
+            }
+        }
+        catch (Exception ex)
+        {
+            Trace.WriteLine($"[VeloTrans] 后台自动检查更新失败（静默忽略）：{ex.Message}");
         }
     }
 
@@ -565,10 +617,24 @@ public partial class App : Wpf.Application
         if (_settings is null)
         {
             // 不设 Owner：浮窗会临时置顶抢前台，被它拥有的窗口会跟着置顶。
-            var window = new SettingsWindow { Commit = CommitSettings };
+            var window = new SettingsWindow
+            {
+                Commit = CommitSettings,
+                CheckForUpdates = async ct =>
+                {
+                    UpdateCheckResult result = await AppUpdateService.CheckForUpdateAsync(ct: ct).ConfigureAwait(false);
+                    if (result.Error is null)
+                    {
+                        AppUpdateService.RecordLastCheckTimestamp(DateTimeOffset.UtcNow);
+                    }
+
+                    return result;
+                },
+            };
             _theme?.AttachTitleBar(window);
             window.RecordingChanged += paused => _hotkeyBinder?.SetPaused(paused);
             window.ModelManagerRequested += () => OpenModelManager(isFirstRunOnboarding: false);
+            window.UpdateAvailable += OpenUpdateWindow;
             // 录制中途直接关窗时焦点事件不保证送达：这里兜底恢复全局热键。
             window.Closed += (_, _) =>
             {
@@ -645,6 +711,39 @@ public partial class App : Wpf.Application
         }
 
         _modelManager.Activate();
+    }
+
+    /// <summary>打开新版本提示与一键升级窗口（单例）。</summary>
+    private void OpenUpdateWindow(ReleaseInfo release)
+    {
+        if (_exiting)
+        {
+            return;
+        }
+
+        if (_window is { IsVisible: true, IsPinned: false })
+        {
+            _window.HideCard();
+        }
+
+        if (_updateWindow is null)
+        {
+            var window = new UpdateWindow(AppUpdateService.GetCurrentVersion(), release)
+            {
+                RequestAppExit = ExitApplication,
+            };
+            _theme?.AttachTitleBar(window);
+            window.Closed += (_, _) => _updateWindow = null;
+            _updateWindow = window;
+        }
+
+        _updateWindow.Show();
+        if (_updateWindow.WindowState == Wpf.WindowState.Minimized)
+        {
+            _updateWindow.WindowState = Wpf.WindowState.Normal;
+        }
+
+        _updateWindow.Activate();
     }
 
     /// <summary>

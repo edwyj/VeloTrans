@@ -92,6 +92,9 @@ public sealed class UiConfig
 
     /// <summary>划词 / OCR 弹窗是否默认折叠原文区。</summary>
     public bool CollapseSource { get; set; } = false;
+
+    /// <summary>是否启动时自动检查新版本（默认关闭，保持 100% 离线）。</summary>
+    public bool AutoCheckUpdates { get; set; } = false;
 }
 
 /// <summary>应用根配置，字段与仓库根目录 config.example.json 一一对应。</summary>

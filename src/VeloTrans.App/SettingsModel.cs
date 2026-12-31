@@ -101,6 +101,7 @@ public sealed class SettingsDraft
     public string Theme { get; set; } = "System";
     public bool StartWithWindows { get; set; }
     public bool AlwaysOnTop { get; set; }
+    public bool AutoCheckUpdates { get; set; }
 
     public string TtsModelDir { get; set; } = string.Empty;
     public int TtsSpeakerId { get; set; }
@@ -128,6 +129,7 @@ public sealed class SettingsDraft
             Theme = config.Ui.Theme,
             StartWithWindows = StartupManager.IsEnabled(),
             AlwaysOnTop = config.Ui.AlwaysOnTop,
+            AutoCheckUpdates = config.Ui.AutoCheckUpdates,
             TtsModelDir = config.Tts.ModelDir,
             TtsSpeakerId = config.Tts.SpeakerId,
             TtsSpeed = config.Tts.Speed,
@@ -236,6 +238,7 @@ public sealed class SettingsDraft
         config.Ui.Theme = Themes.FirstOrDefault(t => string.Equals(t, Theme, StringComparison.OrdinalIgnoreCase)) ?? "System";
         config.Ui.StartWithWindows = StartWithWindows;
         config.Ui.AlwaysOnTop = AlwaysOnTop;
+        config.Ui.AutoCheckUpdates = AutoCheckUpdates;
 
         config.Tts.ModelDir = TtsModelDir.Trim();
         config.Tts.SpeakerId = TtsSpeakerId;

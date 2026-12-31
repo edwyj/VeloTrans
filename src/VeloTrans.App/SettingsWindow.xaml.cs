@@ -5,6 +5,7 @@ using System.Windows.Interop;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using VeloTrans.App.Controls;
+using VeloTrans.App.Runtime;
 using VeloTrans.Core;
 using VeloTrans.Core.Configuration;
 // WinForms 的全局 using 会带进同名类型，这里固定为 WPF 的。
@@ -28,6 +29,7 @@ public partial class SettingsWindow : Window
 
     private readonly Dictionary<string, TextBlock> _errorBlocks;
     private HwndSource? _source;
+    private CancellationTokenSource? _updateCheckCts;
     private int _recordingCount;
 
     public SettingsWindow()
@@ -72,6 +74,12 @@ public partial class SettingsWindow : Window
     /// <summary>请求打开离线模型管理窗。</summary>
     public event Action? ModelManagerRequested;
 
+    /// <summary>手动检查更新回调。</summary>
+    public Func<CancellationToken, Task<UpdateCheckResult>>? CheckForUpdates { get; set; }
+
+    /// <summary>检测到新版本时触发，由宿主打开更新弹窗。</summary>
+    public event Action<ReleaseInfo>? UpdateAvailable;
+
     /// <summary>是否有快捷键录入框正在录制。</summary>
     public bool IsRecordingHotkey => _recordingCount > 0;
 
@@ -95,6 +103,9 @@ public partial class SettingsWindow : Window
         ThemeBox.SelectedIndex = IndexOf(SettingsDraft.Themes, draft.Theme);
         StartWithWindowsBox.IsChecked = draft.StartWithWindows;
         AlwaysOnTopBox.IsChecked = draft.AlwaysOnTop;
+        AutoCheckUpdatesBox.IsChecked = draft.AutoCheckUpdates;
+        VersionValueText.Text = $"v{AppUpdateService.GetCurrentVersion().ToString(3)}";
+        UpdateCheckStatusText.Text = string.Empty;
 
         TtsModelDirBox.Text = draft.TtsModelDir;
         SpeakerIdBox.Text = draft.TtsSpeakerId.ToString();
@@ -155,6 +166,56 @@ public partial class SettingsWindow : Window
 
     private void ManageModelsButton_Click(object sender, RoutedEventArgs e) => ModelManagerRequested?.Invoke();
 
+    private async void CheckUpdateButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (CheckForUpdates is null || _updateCheckCts is not null)
+        {
+            return;
+        }
+
+        _updateCheckCts = new CancellationTokenSource();
+        CheckUpdateButton.IsEnabled = false;
+        UpdateCheckStatusText.Text = "正在检查…";
+        UpdateCheckStatusText.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
+
+        try
+        {
+            UpdateCheckResult result = await CheckForUpdates(_updateCheckCts.Token).ConfigureAwait(true);
+            if (result.Error is not null)
+            {
+                UpdateCheckStatusText.Text = result.Error;
+                UpdateCheckStatusText.SetResourceReference(TextBlock.ForegroundProperty, "ErrorBrush");
+                return;
+            }
+
+            if (result.HasUpdate && result.LatestRelease is not null)
+            {
+                UpdateCheckStatusText.Text = $"发现新版本 v{result.LatestRelease.Version.ToString(3)}";
+                UpdateCheckStatusText.SetResourceReference(TextBlock.ForegroundProperty, "GpuBrush");
+                UpdateAvailable?.Invoke(result.LatestRelease);
+                return;
+            }
+
+            UpdateCheckStatusText.Text = "已是最新版本";
+            UpdateCheckStatusText.SetResourceReference(TextBlock.ForegroundProperty, "GpuBrush");
+        }
+        catch (OperationCanceledException)
+        {
+            UpdateCheckStatusText.Text = string.Empty;
+        }
+        catch (Exception ex)
+        {
+            UpdateCheckStatusText.Text = $"检查失败：{ex.Message}";
+            UpdateCheckStatusText.SetResourceReference(TextBlock.ForegroundProperty, "ErrorBrush");
+        }
+        finally
+        {
+            _updateCheckCts?.Dispose();
+            _updateCheckCts = null;
+            CheckUpdateButton.IsEnabled = true;
+        }
+    }
+
     /// <summary>读取表单为草稿；无法解析的数字记入 <paramref name="errors"/>（该字段取 0，不再重复报范围错误）。</summary>
     private SettingsDraft ReadForm(List<SettingsError> errors)
     {
@@ -169,6 +230,7 @@ public partial class SettingsWindow : Window
             Theme = SelectedTag(ThemeBox, SettingsDraft.Themes) ?? "System",
             StartWithWindows = StartWithWindowsBox.IsChecked == true,
             AlwaysOnTop = AlwaysOnTopBox.IsChecked == true,
+            AutoCheckUpdates = AutoCheckUpdatesBox.IsChecked == true,
             TtsModelDir = TtsModelDirBox.Text,
             OcrEngine = SelectedTag(OcrEngineBox, SettingsDraft.OcrEngines) ?? "RapidOcr",
             OcrModelDir = OcrModelDirBox.Text,
@@ -323,9 +385,14 @@ public partial class SettingsWindow : Window
 
     private void OnWindowClosed(object? sender, EventArgs e)
     {
+        _updateCheckCts?.Cancel();
+        _updateCheckCts?.Dispose();
+        _updateCheckCts = null;
         _source?.RemoveHook(WindowHook);
         _source = null;
         RecordingChanged = null;
+        CheckForUpdates = null;
+        UpdateAvailable = null;
         Commit = null;
     }
 }
