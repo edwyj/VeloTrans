@@ -279,7 +279,7 @@ public sealed class SupertonicTtsEngine : ITtsEngine
 
         AudioPlaybackSession session = new(
             BufferRefillThreshold,
-            volumeProvider: () => (float)Math.Clamp(_config.Tts.Volume, 0.0, 1.0));
+            volumeProvider: () => (float)Math.Clamp(_config.Tts.Volume, 0.0, AudioPlaybackSession.MaxGain));
         int prewarmSampleRate;
         bool abandoned;
         lock (_gate)

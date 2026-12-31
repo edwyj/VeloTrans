@@ -348,56 +348,6 @@
                 </Setter.Value>
             </Setter>
         </Style>
-
-        <!-- 轻量深浅色音量滑块 -->
-        <Style x:Key="MiniVolumeSlider" TargetType="{x:Type Slider}">
-            <Setter Property="Focusable" Value="False" />
-            <Setter Property="VerticalAlignment" Value="Center" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="{x:Type Slider}">
-                        <Grid Height="18" Background="Transparent">
-                            <Border Height="4"
-                                    CornerRadius="2"
-                                    Background="{DynamicResource ChipHoverBrush}"
-                                    VerticalAlignment="Center" />
-                            <primitives:Track x:Name="PART_Track" VerticalAlignment="Center">
-                                <primitives:Track.DecreaseRepeatButton>
-                                    <primitives:RepeatButton Command="Slider.DecreaseLarge" Focusable="False">
-                                        <primitives:RepeatButton.Template>
-                                            <ControlTemplate TargetType="{x:Type primitives:RepeatButton}">
-                                                <Border Height="4" CornerRadius="2" Background="{DynamicResource AccentBrush}" VerticalAlignment="Center" />
-                                            </ControlTemplate>
-                                        </primitives:RepeatButton.Template>
-                                    </primitives:RepeatButton>
-                                </primitives:Track.DecreaseRepeatButton>
-                                <primitives:Track.IncreaseRepeatButton>
-                                    <primitives:RepeatButton Command="Slider.IncreaseLarge" Opacity="0" Focusable="False" />
-                                </primitives:Track.IncreaseRepeatButton>
-                                <primitives:Track.Thumb>
-                                    <primitives:Thumb Width="12" Height="12">
-                                        <primitives:Thumb.Template>
-                                            <ControlTemplate TargetType="{x:Type primitives:Thumb}">
-                                                <Ellipse x:Name="Dot"
-                                                         Fill="{DynamicResource AccentBrush}"
-                                                         Stroke="{DynamicResource PopupBrush}"
-                                                         StrokeThickness="1.5" />
-                                                <ControlTemplate.Triggers>
-                                                    <Trigger Property="IsMouseOver" Value="True">
-                                                        <Setter TargetName="Dot" Property="Opacity" Value="0.88" />
-                                                    </Trigger>
-                                                </ControlTemplate.Triggers>
-                                            </ControlTemplate>
-                                        </primitives:Thumb.Template>
-                                    </primitives:Thumb>
-                                </primitives:Track.Thumb>
-                            </primitives:Track>
-                        </Grid>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
     </windows:Window.Resources>
 
     <Grid x:Name="OuterGrid">
@@ -578,60 +528,17 @@
                                    Margin="6,0,6,0" FontSize="11" Foreground="{DynamicResource GpuBrush}" Text=""
                                    TextTrimming="CharacterEllipsis" />
 
-                        <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right">
-                            <Button x:Name="VolumeButton" Style="{StaticResource IconButton}"
-                                    Margin="0,0,5,0"
-                                    Click="VolumeButton_Click"
-                                    ToolTip="调节朗读音量 (100%)">
-                                <TextBlock x:Name="VolumeGlyph" Text="&#xE995;" />
-                            </Button>
-
-                            <Popup x:Name="VolumePopup"
-                                   PlacementTarget="{Binding ElementName=VolumeButton}"
-                                   Placement="Top"
-                                   StaysOpen="False"
-                                   AllowsTransparency="True"
-                                   PopupAnimation="Fade"
-                                   Closed="VolumePopup_Closed">
-                                <Border Margin="0,0,0,6"
-                                        Padding="10,7"
-                                        CornerRadius="8"
-                                        Background="{DynamicResource PopupBrush}"
-                                        BorderBrush="{DynamicResource PopupBorderBrush}"
-                                        BorderThickness="1">
-                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                        <Slider x:Name="VolumeSlider"
-                                                Style="{StaticResource MiniVolumeSlider}"
-                                                Width="110"
-                                                Minimum="0"
-                                                Maximum="100"
-                                                TickFrequency="1"
-                                                IsSnapToTickEnabled="True"
-                                                Value="100"
-                                                ValueChanged="VolumeSlider_ValueChanged" />
-                                        <TextBlock x:Name="VolumePercentText"
-                                                   Text="100%"
-                                                   Width="34"
-                                                   Margin="8,0,0,0"
-                                                   FontSize="11"
-                                                   TextAlignment="Right"
-                                                   VerticalAlignment="Center"
-                                                   Foreground="{DynamicResource MutedBrush}" />
-                                    </StackPanel>
-                                </Border>
-                            </Popup>
-
-                            <Button x:Name="TranslateButton" Style="{StaticResource AccentChipButton}"
-                                    Margin="0"
-                                    Click="TranslateButton_Click"
-                                    ToolTip="立即翻译 / 重新翻译 (Enter)">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="&#xE72A;" FontFamily="Segoe MDL2 Assets"
-                                               FontSize="11" Margin="0,0,4,0" VerticalAlignment="Center" />
-                                    <TextBlock Text="翻译" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </Button>
-                        </StackPanel>
+                        <Button x:Name="TranslateButton" Grid.Column="2" Style="{StaticResource AccentChipButton}"
+                                HorizontalAlignment="Right"
+                                Margin="0"
+                                Click="TranslateButton_Click"
+                                ToolTip="立即翻译 / 重新翻译 (Enter)">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE72A;" FontFamily="Segoe MDL2 Assets"
+                                           FontSize="11" Margin="0,0,4,0" VerticalAlignment="Center" />
+                                <TextBlock Text="翻译" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
                     </Grid>
                 </StackPanel>
 

@@ -16,6 +16,7 @@ internal sealed class AudioPlaybackSession : IAsyncDisposable
     internal static readonly TimeSpan DefaultLeadingSilence = TimeSpan.FromMilliseconds(280);
     internal static readonly TimeSpan MinSafetyLead = TimeSpan.FromMilliseconds(30);
     internal static readonly TimeSpan DefaultTrailingDrain = TimeSpan.FromMilliseconds(200);
+    internal const float MaxGain = 2.0f;
 
     private const int WasapiLatencyMs = 100;
     private const int EdgeFadeMs = 5;
@@ -70,6 +71,9 @@ internal sealed class AudioPlaybackSession : IAsyncDisposable
 
         public WaveFormat WaveFormat => _source.WaveFormat;
 
+        private static float ApplyGain(float sample, float gain)
+            => gain > 1f ? SoftLimitSample(sample * gain) : sample * gain;
+
         public int Read(float[] buffer, int offset, int count)
         {
             int read = _source.Read(buffer, offset, count);
@@ -79,7 +83,7 @@ internal sealed class AudioPlaybackSession : IAsyncDisposable
             }
 
             float rawTarget = _volumeProvider();
-            float targetGain = float.IsFinite(rawTarget) ? Math.Clamp(rawTarget, 0f, 1f) : 1f;
+            float targetGain = float.IsFinite(rawTarget) ? Math.Clamp(rawTarget, 0f, MaxGain) : 1f;
 
             if (!_initialized)
             {
@@ -98,7 +102,7 @@ internal sealed class AudioPlaybackSession : IAsyncDisposable
 
                 for (int i = 0; i < read; i++)
                 {
-                    buffer[offset + i] *= targetGain;
+                    buffer[offset + i] = ApplyGain(buffer[offset + i], targetGain);
                 }
 
                 _currentGain = targetGain;
@@ -111,7 +115,7 @@ internal sealed class AudioPlaybackSession : IAsyncDisposable
             {
                 for (int i = 0; i < read; i++)
                 {
-                    buffer[offset + i] *= targetGain;
+                    buffer[offset + i] = ApplyGain(buffer[offset + i], targetGain);
                 }
 
                 _currentGain = targetGain;
@@ -125,14 +129,14 @@ internal sealed class AudioPlaybackSession : IAsyncDisposable
                 int baseIndex = offset + f * channels;
                 for (int ch = 0; ch < channels; ch++)
                 {
-                    buffer[baseIndex + ch] *= gain;
+                    buffer[baseIndex + ch] = ApplyGain(buffer[baseIndex + ch], gain);
                 }
             }
 
             int tailStart = offset + frames * channels;
             for (int i = tailStart; i < offset + read; i++)
             {
-                buffer[i] *= targetGain;
+                buffer[i] = ApplyGain(buffer[i], targetGain);
             }
 
             _currentGain = targetGain;

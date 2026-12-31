@@ -78,7 +78,7 @@ public sealed class SettingsDraft
     public const double MinSpeed = 0.5;
     public const double MaxSpeed = 2.0;
     public const double MinVolume = 0.0;
-    public const double MaxVolume = 1.0;
+    public const double MaxVolume = 2.0;
 
     public const int MinIdleTimeoutSeconds = 0;
     public const int MaxIdleTimeoutSeconds = 86400;

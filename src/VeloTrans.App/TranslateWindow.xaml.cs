@@ -87,8 +87,6 @@ public partial class TranslateWindow : Wpf.Window
     private bool _applyingMerge;
     private bool _ocrPendingActive;
     private bool _suppressLanguageChange;
-    private bool _suppressVolumeChange;
-    private double _ttsVolume = 1.0;
 
     private bool _preferCollapseSource;
     private bool _sourceCollapsedNow;
@@ -121,8 +119,7 @@ public partial class TranslateWindow : Wpf.Window
         ITtsEngine? tts = null,
         double initialWidth = 480,
         double initialOutputMaxHeight = 280,
-        bool collapseSource = false,
-        double initialTtsVolume = 1.0)
+        bool collapseSource = false)
     {
         _engine = engine ?? throw new ArgumentNullException(nameof(engine));
         _tts = tts;
@@ -133,7 +130,6 @@ public partial class TranslateWindow : Wpf.Window
         Width = ClampWidth(initialWidth);
         OutputTextBox.MaxHeight = ClampOutputMaxHeight(initialOutputMaxHeight);
         _preferCollapseSource = collapseSource;
-        SetTtsVolume(initialTtsVolume);
 
         SourceBox.ItemsSource = LanguageOption.All;
         TargetBox.ItemsSource = LanguageOption.All;
@@ -170,45 +166,6 @@ public partial class TranslateWindow : Wpf.Window
 
     /// <summary>用户切换「折叠 / 展开原文区」偏好后触发。</summary>
     public event Action<bool>? CollapseSourceChanged;
-
-    /// <summary>用户拖动音量滑块时实时触发（0.0 ~ 1.0）。</summary>
-    public event Action<double>? TtsVolumeChanged;
-
-    /// <summary>音量弹窗关闭或退出时触发（0.0 ~ 1.0），用于落盘保存。</summary>
-    public event Action<double>? TtsVolumeCommitted;
-
-    /// <summary>从外部同步朗读音量（0.0 ~ 1.0，不触发回写事件）。</summary>
-    public void SetTtsVolume(double volume)
-    {
-        double clamped = double.IsFinite(volume) ? Math.Clamp(volume, 0.0, 1.0) : 1.0;
-        _ttsVolume = clamped;
-        int percent = (int)Math.Round(clamped * 100.0);
-
-        _suppressVolumeChange = true;
-        try
-        {
-            VolumeSlider.Value = percent;
-        }
-        finally
-        {
-            _suppressVolumeChange = false;
-        }
-
-        UpdateVolumeVisual(percent);
-    }
-
-    private void UpdateVolumeVisual(int percent)
-    {
-        VolumePercentText.Text = $"{percent}%";
-        VolumeButton.ToolTip = $"调节朗读音量 ({percent}%)";
-        VolumeGlyph.Text = percent switch
-        {
-            <= 0 => "\uE74F",
-            <= 33 => "\uE993",
-            <= 66 => "\uE994",
-            _ => "\uE995",
-        };
-    }
 
     /// <summary>是否置顶。置顶时不因失焦隐藏。</summary>
     public bool IsPinned => PinButton.IsChecked == true;
@@ -667,7 +624,6 @@ public partial class TranslateWindow : Wpf.Window
         _focusTimer.Stop();
         _dismissTracker.Reset();
         _outsideClickWatcher.Stop();
-        VolumePopup.IsOpen = false;
         StopSpeaking();
         _session.Cancel();
         if (IsVisible)
@@ -689,7 +645,6 @@ public partial class TranslateWindow : Wpf.Window
         _hintTimer.Stop();
         _copySourceFlashTimer.Stop();
         _copyOutputFlashTimer.Stop();
-        VolumePopup.IsOpen = false;
         _outsideClickWatcher.Dispose();
         StopSpeaking();
         _session.StateChanged -= OnSessionStateChanged;
@@ -787,7 +742,7 @@ public partial class TranslateWindow : Wpf.Window
             && screenPxY >= rect.Y
             && screenPxY < rect.Y + rect.Height;
 
-        bool dropdownOpen = SourceBox.IsDropDownOpen || TargetBox.IsDropDownOpen || VolumePopup.IsOpen;
+        bool dropdownOpen = SourceBox.IsDropDownOpen || TargetBox.IsDropDownOpen;
         if (_dismissTracker.RecordMouseDown(isInside, dropdownOpen, IsPinned))
         {
             HideCard();
@@ -1069,32 +1024,6 @@ public partial class TranslateWindow : Wpf.Window
         }
 
         _session.RetranslateNow();
-    }
-
-    private void VolumeButton_Click(object sender, Wpf.RoutedEventArgs e)
-    {
-        VolumePopup.IsOpen = !VolumePopup.IsOpen;
-    }
-
-    private void VolumeSlider_ValueChanged(object sender, Wpf.RoutedPropertyChangedEventArgs<double> e)
-    {
-        if (!_ready || _suppressVolumeChange)
-        {
-            return;
-        }
-
-        int percent = Math.Clamp((int)Math.Round(e.NewValue), 0, 100);
-        _ttsVolume = percent / 100.0;
-        UpdateVolumeVisual(percent);
-        TtsVolumeChanged?.Invoke(_ttsVolume);
-    }
-
-    private void VolumePopup_Closed(object? sender, EventArgs e)
-    {
-        if (_ready && !_detached)
-        {
-            TtsVolumeCommitted?.Invoke(_ttsVolume);
-        }
     }
 
     private void SpeakSourceButton_Click(object sender, Wpf.RoutedEventArgs e)

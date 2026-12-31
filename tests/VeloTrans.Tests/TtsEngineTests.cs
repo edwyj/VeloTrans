@@ -423,13 +423,26 @@ public class AudioPlaybackSessionTests
         gain.Read(buf, 0, 8);
         Assert.All(buf, s => Assert.Equal(0.0f, s, 4));
 
-        // 超界值与 NaN 钳制：>1 钳制到 1，NaN 回退到 1
-        volume = 2.5f;
+        // 2.0：高电平经软限幅压在 (0.85, 0.97] 内不削波
+        volume = 2.0f;
         gain.Read(buf, 0, 8);
-        Assert.Equal(0.8f, buf[7], 4);
+        Assert.InRange(buf[7], 0.85f, 0.97f);
+
+        // 超界值 5.0 钳制到 2.0，NaN 回退到 1.0（平滑过渡并在下一块稳定在 0.8）
+        volume = 5.0f;
+        gain.Read(buf, 0, 8);
+        Assert.InRange(buf[7], 0.85f, 0.97f);
         volume = float.NaN;
         gain.Read(buf, 0, 8);
+        Assert.Equal(0.8f, buf[7], 4);
+        gain.Read(buf, 0, 8);
         Assert.All(buf, s => Assert.Equal(0.8f, s, 4));
+
+        // 低电平在 2.0 下线性无失真放大
+        var lowSource = new ConstantSampleProvider(waveFormat, 0.3f);
+        var lowGain = new AudioPlaybackSession.LiveGainSampleProvider(lowSource, () => 2.0f);
+        Assert.Equal(8, lowGain.Read(buf, 0, 8));
+        Assert.All(buf, s => Assert.Equal(0.6f, s, 4));
     }
 
     private sealed class ConstantSampleProvider(NAudio.Wave.WaveFormat format, float value) : NAudio.Wave.ISampleProvider

@@ -512,14 +512,15 @@
                                     Style="{StaticResource SettingSlider}"
                                     Width="180"
                                     Minimum="0"
-                                    Maximum="100"
+                                    Maximum="200"
                                     TickFrequency="1"
                                     IsSnapToTickEnabled="True"
                                     Value="100"
+                                    ToolTip="0% ~ 200%（超过 100% 自动软限幅防破音）"
                                     ValueChanged="TtsVolumeSlider_ValueChanged" />
                             <TextBlock x:Name="TtsVolumeValueText"
                                        Text="100%"
-                                       Width="40"
+                                       Width="46"
                                        Margin="8,0,0,0"
                                        VerticalAlignment="Center"
                                        Foreground="{DynamicResource MutedBrush}" />
