@@ -1,8 +1,10 @@
 <div align="center">
 
-<img src="docs/assets/logo.png" alt="VeloTrans Logo" width="96" height="96" />
-
-# VeloTrans
+<h1 align="center">
+  <img src="docs/assets/logo.png" alt="VeloTrans Logo" width="96" height="96" />
+  <br />
+  VeloTrans
+</h1>
 
 **极轻、完全离线的 Windows 原生桌面翻译工具**
 
