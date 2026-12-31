@@ -85,6 +85,11 @@ public sealed class LlamaServerManager : ILlmEngine
     private long _minResumeVramMb;
     private long _observedGpuVramFootprintMb = LlamaDecisionPolicy.DefaultEstimatedGpuVramMb;
 
+    private volatile VulkanDeviceInfo? _detectedVulkanDevice;
+    private volatile DeviceBenchmarkResult? _integratedGpuBenchResult;
+    private CancellationTokenSource? _autoBenchmarkCts;
+    private int _autoBenchmarkRunning;
+
     private CancellationTokenSource? _lifetimeCts;
     private Task _monitorTask = Task.CompletedTask;
     private bool _disposed;
@@ -113,13 +118,20 @@ public sealed class LlamaServerManager : ILlmEngine
 
         _sseClient = new LlamaSseClient(_httpClient);
 
-        // 后台预探测最佳 Vulkan 独显，避免首次翻译时额外等待 --list-devices。
+        // 后台预探测最佳 Vulkan 设备信息（独显直通，纯核显机后续按实测择优），避免首次翻译等待 --list-devices。
         if (_config.Llm.DeviceMode != DeviceMode.CpuOnly)
         {
             string serverPath = PathResolver.ResolvePath(_config.Llm.ServerPath);
             if (File.Exists(serverPath))
             {
-                _ = Task.Run(() => LlamaDeviceSelector.ProbeBestVulkanDeviceAsync(serverPath));
+                _ = Task.Run(async () =>
+                {
+                    VulkanDeviceInfo? info = await LlamaDeviceSelector.ProbeBestVulkanDeviceInfoAsync(serverPath).ConfigureAwait(false);
+                    if (info is not null)
+                    {
+                        _detectedVulkanDevice = info;
+                    }
+                });
             }
         }
     }
@@ -137,6 +149,78 @@ public sealed class LlamaServerManager : ILlmEngine
 
     /// <summary>因显存低于礼让阈值而释放 GPU 后的冷却时间，默认 60 秒。</summary>
     public TimeSpan GpuYieldCooldown { get; init; } = DefaultGpuYieldCooldown;
+
+    /// <summary>是否在纯核显机器上允许后台一次性静默测速择优，默认 true。</summary>
+    public bool EnableIntegratedGpuAutoBenchmark { get; init; } = true;
+
+    /// <summary>最近探测到的硬件 Vulkan 设备信息（未完成探测或无硬件设备时为 null）。</summary>
+    public VulkanDeviceInfo? DetectedVulkanDevice => _detectedVulkanDevice;
+
+    /// <summary>读取当前硬件对应的设备测速缓存（不存在或不匹配时返回 null）。</summary>
+    public DeviceBenchmarkResult? GetCachedBenchmark(string? dataDir = null)
+    {
+        if (_integratedGpuBenchResult is { } memoryCached && dataDir is null)
+        {
+            return memoryCached;
+        }
+
+        if (_detectedVulkanDevice is { } dev)
+        {
+            string key = BuildCurrentHardwareKey(dev);
+            return DeviceBenchmarkService.LoadValidCache(key, dataDir);
+        }
+
+        return DeviceBenchmarkService.LoadCache(dataDir);
+    }
+
+    /// <summary>
+    /// 手动运行纯 CPU 与硬件 Vulkan GPU 的短时微基准测速并持久化结果（用于设置窗「检测最佳设备 / 重新测速」）。
+    /// </summary>
+    public async Task<DeviceBenchmarkResult> RunDeviceBenchmarkAsync(CancellationToken ct = default, string? dataDir = null)
+    {
+        ThrowIfDisposed();
+        CancelAutoBenchmark();
+
+        string serverPath = PathResolver.ResolvePath(_config.Llm.ServerPath);
+        VulkanDeviceInfo? dev = _detectedVulkanDevice;
+        if (dev is null && File.Exists(serverPath))
+        {
+            dev = await LlamaDeviceSelector.ProbeBestVulkanDeviceInfoAsync(serverPath, ct).ConfigureAwait(false);
+            if (dev is not null)
+            {
+                _detectedVulkanDevice = dev;
+            }
+        }
+
+        if (dev is null)
+        {
+            throw new InvalidOperationException("未检测到可用的硬件 GPU（Vulkan），当前自动使用纯 CPU 推理。");
+        }
+
+        await _lifecycleGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            ThrowIfDisposed();
+            if (_activeRequests > 0)
+            {
+                throw new InvalidOperationException("正在翻译中，请等待当前翻译完成后再测速。");
+            }
+
+            await StopCoreAsync().ConfigureAwait(false);
+            DeviceBenchmarkResult result = await DeviceBenchmarkService
+                .RunAsync(_config, dev, ct, dataDir)
+                .ConfigureAwait(false);
+            _integratedGpuBenchResult = result;
+            _gpuYieldCooldownUntilTicks = 0;
+            _minResumeVramMb = 0;
+            AppendLog($"[VeloTrans] 硬件测速完成：{result.Reason}");
+            return result;
+        }
+        finally
+        {
+            _lifecycleGate.Release();
+        }
+    }
 
     public EngineStatusSnapshot CurrentStatus => _snapshot;
 
@@ -261,6 +345,7 @@ public sealed class LlamaServerManager : ILlmEngine
 
     private async Task DisposeCoreAsync()
     {
+        CancelAutoBenchmark();
         Interlocked.Exchange(ref _lifetimeCts, null)?.Cancel();
 
         try
@@ -418,6 +503,9 @@ public sealed class LlamaServerManager : ILlmEngine
 
     private async Task<Session> EnsureWarmAsync(bool allowGpu, bool reserveRequest, CancellationToken ct)
     {
+        // 用户发起翻译时立刻抢占后台静默测速，绝不拖慢本次翻译。
+        CancelAutoBenchmark();
+
         await _lifecycleGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
@@ -553,6 +641,26 @@ public sealed class LlamaServerManager : ILlmEngine
             }
         }
 
+        // 纯核显机器：光靠设备名无法分辨强弱，先用纯 CPU 保底并在空闲时一次性静默实测择优。
+        if (_config.Llm.DeviceMode == DeviceMode.Auto && _detectedVulkanDevice is { IsDiscrete: false } igpu)
+        {
+            DeviceBenchmarkResult? bench = GetMatchingIntegratedBenchmark(igpu);
+            if (bench is null)
+            {
+                if (EnableIntegratedGpuAutoBenchmark)
+                {
+                    ScheduleIntegratedGpuAutoBenchmark(igpu);
+                }
+
+                return new BackendDecision(ExecutionBackend.Cpu, $"检测到核显（{igpu.Name}），先用纯 CPU 并在空闲时自动实测择优");
+            }
+
+            if (bench.RecommendedBackend == ExecutionBackend.Cpu)
+            {
+                return new BackendDecision(ExecutionBackend.Cpu, $"核显实测结论：{bench.Reason}");
+            }
+        }
+
         GpuStatus gpu = probeGpu ? _gpuMonitor.GetGpuStatus() : _lastGpuStatus ?? new GpuStatus(false, 0, 0, 0, "None", "未探测");
         BackendDecision decision = LlamaDecisionPolicy.DecideForTransition(_config.Llm, gpu, currentBackend, _minResumeVramMb);
         if (probeGpu)
@@ -645,7 +753,13 @@ public sealed class LlamaServerManager : ILlmEngine
                 probeCts.CancelAfter(TimeSpan.FromSeconds(5));
                 try
                 {
-                    selectedVulkanDevice = await LlamaDeviceSelector.ProbeBestVulkanDeviceAsync(serverPath, probeCts.Token).ConfigureAwait(false);
+                    VulkanDeviceInfo? probed = await LlamaDeviceSelector.ProbeBestVulkanDeviceInfoAsync(serverPath, probeCts.Token).ConfigureAwait(false);
+                    if (probed is not null)
+                    {
+                        _detectedVulkanDevice = probed;
+                    }
+
+                    selectedVulkanDevice = probed?.DeviceId;
                 }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                 {
@@ -949,6 +1063,112 @@ public sealed class LlamaServerManager : ILlmEngine
         while (_logs.Count > LogCapacity && _logs.TryDequeue(out _))
         {
         }
+    }
+
+    private string BuildCurrentHardwareKey(VulkanDeviceInfo dev)
+    {
+        string modelName = Path.GetFileName(PathResolver.ResolvePath(_config.Llm.ModelPath));
+        return DeviceBenchmarkService.BuildHardwareKey(DeviceBenchmarkService.GetCpuName(), dev.Name, modelName);
+    }
+
+    private DeviceBenchmarkResult? GetMatchingIntegratedBenchmark(VulkanDeviceInfo igpu)
+    {
+        string key = BuildCurrentHardwareKey(igpu);
+        if (_integratedGpuBenchResult is { } cached
+            && string.Equals(cached.HardwareKey, key, StringComparison.OrdinalIgnoreCase))
+        {
+            return cached;
+        }
+
+        DeviceBenchmarkResult? loaded = DeviceBenchmarkService.LoadValidCache(key);
+        if (loaded is not null)
+        {
+            _integratedGpuBenchResult = loaded;
+        }
+
+        return loaded;
+    }
+
+    private void CancelAutoBenchmark()
+    {
+        CancellationTokenSource? cts = Interlocked.Exchange(ref _autoBenchmarkCts, null);
+        if (cts is not null)
+        {
+            try
+            {
+                cts.Cancel();
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    private void ScheduleIntegratedGpuAutoBenchmark(VulkanDeviceInfo igpu)
+    {
+        if (_disposed || Interlocked.CompareExchange(ref _autoBenchmarkRunning, 1, 0) != 0)
+        {
+            return;
+        }
+
+        var cts = new CancellationTokenSource();
+        Interlocked.Exchange(ref _autoBenchmarkCts, cts)?.Cancel();
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(3), cts.Token).ConfigureAwait(false);
+                if (_disposed || cts.IsCancellationRequested || _config.Llm.DeviceMode != DeviceMode.Auto)
+                {
+                    return;
+                }
+
+                // 仅在空闲时执行，不与用户翻译抢资源。
+                if (!await _lifecycleGate.WaitAsync(0, cts.Token).ConfigureAwait(false))
+                {
+                    return;
+                }
+
+                try
+                {
+                    if (_disposed || _activeRequests > 0 || GetMatchingIntegratedBenchmark(igpu) is not null)
+                    {
+                        return;
+                    }
+
+                    AppendLog($"[VeloTrans] 后台静默实测核显与纯 CPU 推理速度（{igpu.Name}）…");
+                    await StopCoreAsync().ConfigureAwait(false);
+                    DeviceBenchmarkResult result = await DeviceBenchmarkService
+                        .RunAsync(_config, igpu, cts.Token)
+                        .ConfigureAwait(false);
+                    _integratedGpuBenchResult = result;
+                    AppendLog($"[VeloTrans] 核显自动测速完成：{result.Reason}");
+                }
+                finally
+                {
+                    _lifecycleGate.Release();
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // 被用户翻译或退出抢占：下次空闲会重新触发。
+            }
+            catch (Exception ex)
+            {
+                AppendLog($"[VeloTrans] 核显自动测速跳过：{ex.Message}");
+            }
+            finally
+            {
+                if (ReferenceEquals(Volatile.Read(ref _autoBenchmarkCts), cts))
+                {
+                    Interlocked.CompareExchange(ref _autoBenchmarkCts, null, cts);
+                }
+
+                cts.Dispose();
+                Interlocked.Exchange(ref _autoBenchmarkRunning, 0);
+            }
+        });
     }
 
     private static int AllocatePort()

@@ -620,6 +620,10 @@ public partial class App : Wpf.Application
             var window = new SettingsWindow
             {
                 Commit = CommitSettings,
+                GetCachedBenchmark = () => (_engine as LlamaServerManager)?.GetCachedBenchmark(),
+                RunDeviceBenchmark = ct => _engine is LlamaServerManager mgr
+                    ? mgr.RunDeviceBenchmarkAsync(ct)
+                    : throw new InvalidOperationException("当前翻译引擎不支持硬件测速。"),
                 CheckForUpdates = async ct =>
                 {
                     UpdateCheckResult result = await AppUpdateService.CheckForUpdateAsync(ct: ct).ConfigureAwait(false);

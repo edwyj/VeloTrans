@@ -8,6 +8,7 @@ using VeloTrans.App.Controls;
 using VeloTrans.App.Runtime;
 using VeloTrans.Core;
 using VeloTrans.Core.Configuration;
+using VeloTrans.Engine.Llm;
 // WinForms 的全局 using 会带进同名类型，这里固定为 WPF 的。
 using TextBox = System.Windows.Controls.TextBox;
 using ComboBox = System.Windows.Controls.ComboBox;
@@ -30,6 +31,7 @@ public partial class SettingsWindow : Window
     private readonly Dictionary<string, TextBlock> _errorBlocks;
     private HwndSource? _source;
     private CancellationTokenSource? _updateCheckCts;
+    private CancellationTokenSource? _deviceBenchCts;
     private int _recordingCount;
 
     public SettingsWindow()
@@ -80,6 +82,12 @@ public partial class SettingsWindow : Window
     /// <summary>检测到新版本时触发，由宿主打开更新弹窗。</summary>
     public event Action<ReleaseInfo>? UpdateAvailable;
 
+    /// <summary>读取已有硬件推理测速缓存。</summary>
+    public Func<DeviceBenchmarkResult?>? GetCachedBenchmark { get; set; }
+
+    /// <summary>运行 CPU 与 GPU 微基准测速。</summary>
+    public Func<CancellationToken, Task<DeviceBenchmarkResult>>? RunDeviceBenchmark { get; set; }
+
     /// <summary>是否有快捷键录入框正在录制。</summary>
     public bool IsRecordingHotkey => _recordingCount > 0;
 
@@ -106,6 +114,7 @@ public partial class SettingsWindow : Window
         AutoCheckUpdatesBox.IsChecked = draft.AutoCheckUpdates;
         VersionValueText.Text = $"v{AppUpdateService.GetCurrentVersion().ToString(3)}";
         UpdateCheckStatusText.Text = string.Empty;
+        RefreshDeviceBenchStatus();
 
         TtsModelDirBox.Text = draft.TtsModelDir;
         SpeakerIdBox.Text = draft.TtsSpeakerId.ToString();
@@ -383,16 +392,77 @@ public partial class SettingsWindow : Window
         return 0;
     }
 
+    private void RefreshDeviceBenchStatus()
+    {
+        DeviceBenchmarkResult? cached = GetCachedBenchmark?.Invoke();
+        if (cached is null)
+        {
+            DeviceBenchButton.Content = "检测最佳设备";
+            DeviceBenchStatusText.Text = "点击可实测 CPU 与显卡速度";
+            DeviceBenchStatusText.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
+            return;
+        }
+
+        ApplyDeviceBenchResult(cached);
+    }
+
+    private void ApplyDeviceBenchResult(DeviceBenchmarkResult result)
+    {
+        DeviceBenchButton.Content = "重新测速";
+        string winner = result.RecommendedBackend == ExecutionBackend.Gpu ? "GPU" : "CPU";
+        DeviceBenchStatusText.Text = $"CPU {result.CpuTokensPerSec:F1} · GPU {result.GpuTokensPerSec:F1} tok/s → {winner}";
+        DeviceBenchStatusText.SetResourceReference(TextBlock.ForegroundProperty, "GpuBrush");
+    }
+
+    private async void DeviceBenchButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (RunDeviceBenchmark is null || _deviceBenchCts is not null)
+        {
+            return;
+        }
+
+        _deviceBenchCts = new CancellationTokenSource();
+        DeviceBenchButton.IsEnabled = false;
+        DeviceBenchStatusText.Text = "正在测速（约 5–15 秒）…";
+        DeviceBenchStatusText.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
+
+        try
+        {
+            DeviceBenchmarkResult result = await RunDeviceBenchmark(_deviceBenchCts.Token).ConfigureAwait(true);
+            ApplyDeviceBenchResult(result);
+        }
+        catch (OperationCanceledException)
+        {
+            RefreshDeviceBenchStatus();
+        }
+        catch (Exception ex)
+        {
+            DeviceBenchStatusText.Text = ex.Message;
+            DeviceBenchStatusText.SetResourceReference(TextBlock.ForegroundProperty, "ErrorBrush");
+        }
+        finally
+        {
+            _deviceBenchCts?.Dispose();
+            _deviceBenchCts = null;
+            DeviceBenchButton.IsEnabled = true;
+        }
+    }
+
     private void OnWindowClosed(object? sender, EventArgs e)
     {
         _updateCheckCts?.Cancel();
         _updateCheckCts?.Dispose();
         _updateCheckCts = null;
+        _deviceBenchCts?.Cancel();
+        _deviceBenchCts?.Dispose();
+        _deviceBenchCts = null;
         _source?.RemoveHook(WindowHook);
         _source = null;
         RecordingChanged = null;
         CheckForUpdates = null;
         UpdateAvailable = null;
+        GetCachedBenchmark = null;
+        RunDeviceBenchmark = null;
         Commit = null;
     }
 }

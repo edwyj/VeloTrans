@@ -351,6 +351,32 @@ public sealed class LlamaIntegrationTests
         Assert.Equal(pid, engine.Server.ProcessId);
     }
 
+    [RuntimeFact]
+    public async Task DeviceBenchmarkService_RunsRealCpuAndVulkanBenchmark_ReturnsPositiveSpeeds()
+    {
+        VulkanDeviceInfo? gpu = await LlamaDeviceSelector.ProbeBestVulkanDeviceInfoAsync(ServerPath);
+        Assert.NotNull(gpu);
+
+        AppConfig config = CreateConfig();
+        string tempDir = Path.Combine(Path.GetTempPath(), $"velotrans-real-bench-{Guid.NewGuid():N}");
+        try
+        {
+            DeviceBenchmarkResult result = await DeviceBenchmarkService.RunAsync(config, gpu!, dataDir: tempDir);
+
+            Assert.True(result.CpuTokensPerSec > 5, $"CPU tok/s 异常：{result.CpuTokensPerSec}");
+            Assert.True(result.GpuTokensPerSec > 20, $"GPU tok/s 异常：{result.GpuTokensPerSec} ({result.Reason})");
+            Assert.Equal(ExecutionBackend.Gpu, result.RecommendedBackend);
+            Assert.NotNull(DeviceBenchmarkService.LoadValidCache(result.HardwareKey, tempDir));
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
     // ------------------------------------------------------------ 辅助
 
     private static AppConfig CreateConfig()

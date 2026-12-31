@@ -426,6 +426,15 @@
                             </ComboBox>
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                            <TextBlock Text="硬件测速" Style="{StaticResource FieldLabel}" />
+                            <Button x:Name="DeviceBenchButton" Content="检测最佳设备"
+                                    Style="{StaticResource ChipButton}" Click="DeviceBenchButton_Click" />
+                            <TextBlock x:Name="DeviceBenchStatusText" Margin="8,0,0,0" VerticalAlignment="Center"
+                                       FontSize="11" Foreground="{DynamicResource MutedBrush}"
+                                       MaxWidth="195" TextTrimming="CharacterEllipsis"
+                                       ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                             <TextBlock Text="最小可用显存" Style="{StaticResource FieldLabel}" />
                             <TextBox x:Name="MinFreeVramBox" Style="{StaticResource FieldTextBox}" Width="90" />
                             <TextBlock Text=" MB" VerticalAlignment="Center" Margin="6,0,0,0" />
