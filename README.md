@@ -4,7 +4,9 @@
 
 # VeloTrans
 
-**面向 Windows 的极轻、100% 离线、不抢显存的原生桌面翻译工具**
+**极轻、完全离线的 Windows 原生桌面翻译工具**
+
+本地大模型翻译 · 离线语音朗读 · 截图 OCR —— 断网可用，不用时零显存占用。
 
 *Ultra-lightweight, 100% offline Windows desktop translator built with native `.NET 10 + WPF + Win32`.*
 *No WebView2 · No Electron · No OpenCV · Zero idle VRAM.*
@@ -64,13 +66,13 @@ VeloTrans 专为解决传统桌面翻译软件「**UI 过重、响应慢、划�
     </td>
     <td width="50%" valign="top">
       <strong>🎮 GPU / CPU 智能调度与 0 显存残留</strong><br />
-      启动前通过 <strong>NVML + DXGI</strong> 探测显存与利用率（&lt; 2 ms）：空闲时绑定独显 Vulkan（<code>-dev Vulkan0 --no-warmup</code>），繁忙或无独显自动切纯 CPU（<code>-dev none</code>）；空闲超时或低显存时彻底退出子进程归还显存。
+      启动前通过 <strong>NVML + DXGI</strong> 探测显存与利用率（&lt; 2 ms）：空闲时绑定独显 Vulkan（<code>-dev Vulkan0 --no-warmup</code>），繁忙或无独显自动切纯 CPU（<code>-dev none</code>）；热态滞回 + 60s 礼让冷却防止反复切换，空闲超时或低显存时彻底退出子进程归还显存。
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
       <strong>🔊 高质量离线多语种 TTS（纯 CPU）</strong><br />
-      中/英文默认 <strong>Kokoro v1.1 FP32</strong>（24 kHz，RTF ≈ 0.34–0.39），日文采用 <strong>Supertonic 3 int8</strong>。配合首句短切、后台预热与 WASAPI 静音预热/尾部排空防吞字，内置 481 条技术词典 + 1,931 条音节表解决 <code>C#</code> / <code>RTX5060</code> / <code>Martel</code> 等 OOV 读音。
+      中/英文默认 <strong>Kokoro v1.1 FP32</strong>（24 kHz，RTF ≈ 0.34–0.39），日文采用 <strong>Supertonic 3 int8</strong>。配合首句短切、后台预热、WASAPI 静音预热/尾部排空防吞字与 <code>0%–200%</code> 软限幅音量调节，内置 481 条技术词典 + 1,931 条音节表解决 <code>C#</code> / <code>RTX5060</code> / <code>Martel</code> 等 OOV 读音。
     </td>
     <td width="50%" valign="top">
       <strong>📷 离线 OCR 与多屏异构 DPI 截图</strong><br />
@@ -83,8 +85,8 @@ VeloTrans 专为解决传统桌面翻译软件「**UI 过重、响应慢、划�
       Win11 22H2+ DWM 原生 Acrylic 毛玻璃与系统圆角；40 字节对齐 <code>SendInput</code> 无损划词取词（还原原剪贴板）；外部双击关闭防误触；语种一键互换（<code>⇄</code>）、锚点无抖动缩放、双击右下角恢复自适应高度、可视化热键录制与冲突校验。
     </td>
     <td width="50%" valign="top">
-      <strong>📦 开箱即用的安装包与便携模式</strong><br />
-      支持 <strong>简体中文 / English 自动跟随系统语言</strong> 的无管理员权限安装向导，内置 x64 VC++ 运行库（纯净 Windows 无需额外安装）。图形化模型管理窗支持<strong>主站不通自动切换国内镜像</strong>与断点续传，覆盖升级不丢配置和模型。
+      <strong>📦 开箱即用的安装包与可选更新</strong><br />
+      支持 <strong>简体中文 / English 自动跟随系统语言</strong> 的无管理员权限安装向导，内置 x64 VC++ 运行库（纯净 Windows 无需额外安装）。图形化 <strong>模型管理</strong> 支持<strong>主站不通自动切换国内镜像</strong>与断点续传；「设置」内提供默认关闭的可选新版本检测与安装版一键覆盖升级（默认 0 外网请求）。
     </td>
   </tr>
 </table>
@@ -97,7 +99,7 @@ VeloTrans 专为解决传统桌面翻译软件「**UI 过重、响应慢、划�
 
 1. 前往 [GitHub Releases](https://github.com/edwyj/VeloTrans/releases) 下载 **`VeloTrans-Setup-x.y.z-x64.exe`**。
 2. 双击安装（自动跟随系统语言显示**简体中文 / English**，无需管理员权限，默认安装至 `%LocalAppData%\Programs\VeloTrans`）。
-3. 首次启动会自动弹出 **离线模型管理** 引导窗口，点击 **「一键下载全部缺失」** 即可完成全部本地组件配置：
+3. 首次启动会自动弹出 **模型管理** 引导窗口，点击 **「一键下载全部」** 即可完成全部本地组件配置：
    - 默认启用 **自动故障转移**：优先官方源（Hugging Face / GitHub），连接失败或超时自动切换至 **ModelScope / HF-Mirror / gh-proxy.com**，支持 `.part` 断点续传并实时显示当前下载域名与速度。
    - 安装版将配置与模型独立存放于 `%LocalAppData%\VeloTrans\`，**覆盖升级保留配置与模型**，卸载时可选择是否保留。
 
@@ -122,20 +124,20 @@ VeloTrans 专为解决传统桌面翻译软件「**UI 过重、响应慢、划�
 
 测试环境：双显卡笔记本（RTX 5060 Laptop 8 GB + Intel 核显），Windows 11，24 逻辑线程。
 
-| 指标 | 实测数据 | 说明 |
-| :--- | :---: | :--- |
-| **LLM GPU 冷启动 + 首条翻译** | **1,443 ms** | 独显 `-dev Vulkan0 --no-warmup`（优化前 4,850 ms，提速 **3.4×**） |
-| **LLM GPU 热态首字** | **~52 ms** | SSE 流式实时输出 |
-| **空闲显存占用** | **0 MB** | 子进程绑定 `JobObject`，空闲 900s 或显存不足自动退出 |
-| **Kokoro v1.1 FP32 短句合成** | **783 ms**（RTF **0.34**） | 中文 11 字，x86 CPU 8 线程（比 int8 快 2.3–3×） |
-| **Kokoro v1.1 FP32 长句合成** | **2,826 ms**（RTF **0.39**） | 中文 34 字；配合 `SplitForStreaming` 首子句提前出声 |
-| **未预热托盘空闲内存** | **~122 MB** WS / **~69 MB** Private | 2s 后后台预热 Kokoro FP32 约 628 MB（0 显存） |
+| 场景 / 指标 | 使用体感（普通用户） | 实测数据（开发者参考） | 技术说明 |
+| :--- | :--- | :---: | :--- |
+| **首次翻译（GPU 冷启动）** | 打开后第一句约 **1.4 秒** | **1,443 ms** | 独显 `-dev Vulkan0 --no-warmup`（优化前 4,850 ms，提速 **3.4×**） |
+| **日常连续翻译（GPU 热态）** | 约 **0.05 秒**开始蹦字，整段秒出 | 首字 **~52 ms** · **130.4 tok/s**（Prompt **827 tok/s**） | `GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM=1` 防 WDDM 换出，SSE 流式输出 |
+| **无独显 / 显卡繁忙（纯 CPU）** | 同样边翻边出字，日常够用 | **~28.3 tok/s**（0 显存） | 自动切 `-dev none`，热态滞回 + 60s 冷却防反复切换 |
+| **玩游戏 / 闲置显存占用** | 完全不抢显卡资源 | **0 MB VRAM** | 子进程绑定 `JobObject`，空闲 15 分钟或低显存自动彻底退出 |
+| **离线语音朗读（中 / 英）** | 点下不到 **1 秒**开口，长段边生成边播 | 短句 **783 ms**（RTF **0.34**）· 长句 **2,826 ms**（RTF **0.39**） | Kokoro v1.1 FP32（24 kHz，纯 CPU），`SplitForStreaming` 首子句抢先出声，支持 0%–200% 软限幅音量 |
+| **后台常驻内存占用** | 轻巧省内存，无浏览器内核 | **~69 MB** Private / **~122 MB** WS（预热 TTS 后 ~628 MB，0 显存） | 纯 `.NET 10 + WPF`，无 WebView2 / Electron |
 
 ---
 
 ## 默认快捷键
 
-可在托盘 → **设置…** 中可视化录制修改（支持冲突检测并持久化至 `config.json`）：
+可在托盘 → **设置** 中可视化录制修改（支持冲突检测并持久化至 `config.json`）：
 
 | 功能 | 默认快捷键 |
 | :--- | :---: |
@@ -181,9 +183,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1 -C
 
 - **`hotkeys`**：`selectionTranslate` / `inputPopup` / `screenshotOcr`
 - **`llm`**：`deviceMode`（`Auto` / `CpuOnly`）、`minFreeVramMb`（默认 `2048`）、`yieldVramThresholdMb`（默认 `1024`）、`maxGpuUtilPercent`（默认 `85`）、`idleTimeoutSeconds`（默认 `900`）及采样参数
-- **`tts`**：`engine`（`Auto` / `Kokoro` / `Matcha` / `Supertonic3`）、`modelDir`、`japaneseModelDir`、`speakerId`、`speed`、`idleTimeoutSeconds`（默认 `900`）
+- **`tts`**：`engine`（`Auto` / `Kokoro` / `Matcha` / `Supertonic3`）、`modelDir`、`japaneseModelDir`、`speakerId`、`speed`、`volume`（`0.0 ~ 2.0`，默认 `1.0`）、`idleTimeoutSeconds`（默认 `900`）
 - **`ocr`**：`engine`（`RapidOcr` / `WinRt`）、`autoMergeLines`、`idleTimeoutSeconds`（默认 `300`）
-- **`ui`**：`theme`（`System` / `Light` / `Dark`）、`startWithWindows`、`alwaysOnTop`、`popupWidth`、`popupOutputMaxHeight`、`collapseSource`
+- **`ui`**：`theme`（`System` / `Light` / `Dark`）、`startWithWindows`、`alwaysOnTop`、`popupWidth`、`popupOutputMaxHeight`、`collapseSource`、`autoCheckUpdates`（默认 `false`，保持纯离线）
 
 </details>
 
@@ -214,7 +216,7 @@ VeloTrans/
 │   ├── VeloTrans.Engine.Llm/       # llama-server 生命周期、独显绑定、SSE 客户端
 │   ├── VeloTrans.Engine.Tts/       # Kokoro/Supertonic/Matcha、WASAPI 预热、OOV 音节表
 │   ├── VeloTrans.Engine.Ocr/       # RapidOcrNet (PP-OCRv6)、WinRT 兜底
-│   └── VeloTrans.App/              # WPF 托盘、Acrylic 浮窗、模型管理窗、设置窗
+│   └── VeloTrans.App/              # WPF 托盘、Acrylic 浮窗、模型管理、更新窗、设置窗
 ├── tests/VeloTrans.Tests/          # xUnit 单元测试与本地模型集成测试
 ├── config.example.json
 ├── CONTRIBUTING.md
