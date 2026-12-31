@@ -33,7 +33,7 @@
 
 ---
 
-VeloTrans 专为解决传统桌面翻译软件「**UI 过重、响应慢、划词 Bug 多、本地模型需手动启停、在线 TTS 频繁断连**」等痛点而设计。它将 **本地大模型翻译（LLM）+ 离线多语种朗读（TTS）+ 离线截图识别（OCR）** 全部收敛到纯原生桌面应用内，做到开箱即用、零网络依赖、空闲显存归零。
+VeloTrans 专为替代臃肿、慢响应、依赖云端接口的传统桌面翻译工具而设计，将**本地大模型翻译**、**离线语音朗读**与**截图 OCR** 整合进一个纯原生 Windows 应用——开箱即用、断网可用、闲置零显存。
 
 ---
 
@@ -58,38 +58,23 @@ VeloTrans 专为解决传统桌面翻译软件「**UI 过重、响应慢、划�
 
 ## 核心亮点
 
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <strong>⚡ 纯原生极轻架构</strong><br />
-      基于 <code>.NET 10 + WPF + Win32</code>，不引入 WebView2、Electron、CEF 或 OpenCV。未预热托盘常驻内存仅 <strong>~69 MB Private</strong>。
-    </td>
-    <td width="50%" valign="top">
-      <strong>🎮 GPU / CPU 智能调度与 0 显存残留</strong><br />
-      启动前通过 <strong>NVML + DXGI</strong> 探测显存与利用率（&lt; 2 ms）：空闲时绑定独显 Vulkan（<code>-dev Vulkan0 --no-warmup</code>），繁忙或无独显自动切纯 CPU（<code>-dev none</code>）；热态滞回 + 60s 礼让冷却防止反复切换，空闲超时或低显存时彻底退出子进程归还显存。
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <strong>🔊 高质量离线多语种 TTS（纯 CPU）</strong><br />
-      中/英文默认 <strong>Kokoro v1.1 FP32</strong>（24 kHz，RTF ≈ 0.34–0.39），日文采用 <strong>Supertonic 3 int8</strong>。配合首句短切、后台预热、WASAPI 静音预热/尾部排空防吞字与 <code>0%–200%</code> 软限幅音量调节，内置 481 条技术词典 + 1,931 条音节表解决 <code>C#</code> / <code>RTX5060</code> / <code>Martel</code> 等 OOV 读音。
-    </td>
-    <td width="50%" valign="top">
-      <strong>📷 离线 OCR 与多屏异构 DPI 截图</strong><br />
-      默认 <strong>RapidOcrNet + PP-OCRv6</strong>（中/英/日，纯 CPU），可选 <code>Windows.Media.Ocr</code> 兜底。纯 Win32 GDI <code>PerMonitorV2</code> 遮罩精准适配多屏与负坐标竖屏副屏，内置智能换行合并。
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <strong>🪟 细腻的桌面交互体验</strong><br />
-      Win11 22H2+ DWM 原生 Acrylic 毛玻璃与系统圆角；40 字节对齐 <code>SendInput</code> 无损划词取词（还原原剪贴板）；外部双击关闭防误触；语种一键互换（<code>⇄</code>）、锚点无抖动缩放、双击右下角恢复自适应高度、可视化热键录制与冲突校验。
-    </td>
-    <td width="50%" valign="top">
-      <strong>📦 开箱即用的安装包与可选更新</strong><br />
-      支持 <strong>简体中文 / English 自动跟随系统语言</strong> 的无管理员权限安装向导，内置 x64 VC++ 运行库（纯净 Windows 无需额外安装）。图形化 <strong>模型管理</strong> 支持<strong>主站不通自动切换国内镜像</strong>与断点续传；「设置」内提供默认关闭的可选新版本检测与安装版一键覆盖升级（默认 0 外网请求）。
-    </td>
-  </tr>
-</table>
+- **⚡ 真正轻量，拒绝套壳**  
+  基于 Windows 原生 `.NET 10 + WPF` 开发，不塞进浏览器内核（无 Electron / WebView2），安装包约 63 MB，托盘常驻安静省内存。
+
+- **🎮 聪明用显卡，闲置零显存**  
+  显卡空闲时自动启用独显 Vulkan 加速，秒级流式出字；玩游戏、显存吃紧或无独显时平滑切至纯 CPU 推理。空闲自动退出翻译进程，**显存占用彻底归零**。
+
+- **🔊 自然流畅的离线语音朗读**  
+  全离线本地语音合成（中/英 Kokoro v1.1 + 日文 Supertonic 3），纯 CPU 驱动、不到 1 秒开口。自带常见技术词与英文专名发音优化，支持 `0%–200%` 音量调节（超 100% 自动防破音）。
+
+- **📷 精准离线截图翻译（OCR）**  
+  内置离线多语种文字识别（中 / 英 / 日），精准适配多屏异构缩放与竖屏副屏，截图定位不漂移，支持一键合并断行。
+
+- **🪟 顺手的 Windows 原生交互**  
+  Win11 原生毛玻璃质感与系统深浅色同步；无损划词取词（自动还原剪贴板）、外部双击关闭防误触、语种一键互换、拖拽缩放与可视化快捷键录制。
+
+- **📦 开箱即用，严守离线边界**  
+  提供免管理员权限的中英文安装向导（内置运行库，纯净 Windows 直接可用）与绿色便携版；图形化模型管理支持主站不通自动切换国内镜像与断点续传；新版本检测默认关闭，**不开启绝不发起任何外网请求**。
 
 ---
 
