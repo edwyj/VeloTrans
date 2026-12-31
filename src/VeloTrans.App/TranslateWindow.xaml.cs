@@ -1214,7 +1214,7 @@ public partial class TranslateWindow : Wpf.Window
     {
         _copyOutputFlashTimer.Stop();
         CopyOutputGlyph.Text = "\uE8C8";
-        CopyOutputLabel.Text = "复制译文";
+        CopyOutputLabel.Text = "复制";
         ResetChipButtonVisual(CopyOutputButton);
     }
 

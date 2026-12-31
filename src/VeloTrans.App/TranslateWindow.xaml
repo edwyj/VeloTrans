@@ -557,7 +557,7 @@
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock x:Name="CopyOutputGlyph" Text="&#xE8C8;" FontFamily="Segoe MDL2 Assets"
                                                FontSize="12" Margin="0,0,4,0" VerticalAlignment="Center" />
-                                    <TextBlock x:Name="CopyOutputLabel" Text="复制译文" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="CopyOutputLabel" Text="复制" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Button>
 
