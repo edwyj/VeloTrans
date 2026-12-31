@@ -60,6 +60,10 @@ public sealed class TtsConfig
     public int SpeakerId { get; set; } = 0;
 
     public double Speed { get; set; } = 1.0;
+
+    /// <summary>朗读音量（0.0 ~ 1.0，默认 1.0；支持播放中实时调整）。</summary>
+    public double Volume { get; set; } = 1.0;
+
     public int IdleTimeoutSeconds { get; set; } = 900;
 }
 

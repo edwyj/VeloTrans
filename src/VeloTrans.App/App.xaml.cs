@@ -229,7 +229,8 @@ public partial class App : Wpf.Application
             tts: _tts,
             initialWidth: _config.Ui.PopupWidth,
             initialOutputMaxHeight: _config.Ui.PopupOutputMaxHeight,
-            collapseSource: _config.Ui.CollapseSource);
+            collapseSource: _config.Ui.CollapseSource,
+            initialTtsVolume: _config.Tts.Volume);
         _window.AttachTheme(_theme);
         _window.SettingsRequested += OpenSettings;
         _window.SizePreferenceChanged += (width, outputMaxHeight) =>
@@ -241,6 +242,12 @@ public partial class App : Wpf.Application
         _window.CollapseSourceChanged += collapsed =>
         {
             _config.Ui.CollapseSource = collapsed;
+            _configService?.Save();
+        };
+        _window.TtsVolumeChanged += volume => _config.Tts.Volume = Math.Clamp(volume, 0.0, 1.0);
+        _window.TtsVolumeCommitted += volume =>
+        {
+            _config.Tts.Volume = Math.Clamp(volume, 0.0, 1.0);
             _configService?.Save();
         };
 
@@ -703,6 +710,7 @@ public partial class App : Wpf.Application
         }
 
         _window?.SetPinned(draft.AlwaysOnTop);
+        _window?.SetTtsVolume(_config.Tts.Volume);
 
         try
         {

@@ -26,6 +26,7 @@
     "japaneseModelDir": "runtime/models/tts/supertonic-3-tts-int8",
     "speakerId": 0,
     "speed": 1.0,
+    "volume": 1.0,
     "idleTimeoutSeconds": 900
   },
   "ocr": {

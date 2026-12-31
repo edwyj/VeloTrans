@@ -27,9 +27,12 @@ internal sealed class AudioPlaybackSession : IAsyncDisposable
 
     private static readonly TimeSpan DrainPollInterval = TimeSpan.FromMilliseconds(10);
 
+    private static readonly Func<float> DefaultVolumeProvider = static () => 1f;
+
     private readonly TimeSpan _refillThreshold;
     private readonly TimeSpan _leadingSilence;
     private readonly TimeSpan _trailingDrain;
+    private readonly Func<float> _volumeProvider;
     private readonly object _sync = new();
     private MMDevice? _endpoint;
     private WasapiOut? _out;
@@ -42,11 +45,99 @@ internal sealed class AudioPlaybackSession : IAsyncDisposable
     public AudioPlaybackSession(
         TimeSpan refillThreshold,
         TimeSpan? leadingSilence = null,
-        TimeSpan? trailingDrain = null)
+        TimeSpan? trailingDrain = null,
+        Func<float>? volumeProvider = null)
     {
         _refillThreshold = refillThreshold;
         _leadingSilence = leadingSilence ?? DefaultLeadingSilence;
         _trailingDrain = trailingDrain ?? DefaultTrailingDrain;
+        _volumeProvider = volumeProvider ?? DefaultVolumeProvider;
+    }
+
+    /// <summary>实时音量增益节点：每块读取最新音量并在块内做线性斜坡过渡，消除拖动滑块时的拉链噪声。</summary>
+    internal sealed class LiveGainSampleProvider : ISampleProvider
+    {
+        private readonly ISampleProvider _source;
+        private readonly Func<float> _volumeProvider;
+        private float _currentGain;
+        private bool _initialized;
+
+        public LiveGainSampleProvider(ISampleProvider source, Func<float> volumeProvider)
+        {
+            _source = source ?? throw new ArgumentNullException(nameof(source));
+            _volumeProvider = volumeProvider ?? throw new ArgumentNullException(nameof(volumeProvider));
+        }
+
+        public WaveFormat WaveFormat => _source.WaveFormat;
+
+        public int Read(float[] buffer, int offset, int count)
+        {
+            int read = _source.Read(buffer, offset, count);
+            if (read <= 0)
+            {
+                return read;
+            }
+
+            float rawTarget = _volumeProvider();
+            float targetGain = float.IsFinite(rawTarget) ? Math.Clamp(rawTarget, 0f, 1f) : 1f;
+
+            if (!_initialized)
+            {
+                _currentGain = targetGain;
+                _initialized = true;
+            }
+
+            float startGain = _currentGain;
+            if (MathF.Abs(targetGain - startGain) < 0.0001f)
+            {
+                if (MathF.Abs(targetGain - 1f) < 0.0001f)
+                {
+                    _currentGain = 1f;
+                    return read;
+                }
+
+                for (int i = 0; i < read; i++)
+                {
+                    buffer[offset + i] *= targetGain;
+                }
+
+                _currentGain = targetGain;
+                return read;
+            }
+
+            int channels = Math.Max(1, WaveFormat.Channels);
+            int frames = read / channels;
+            if (frames <= 1)
+            {
+                for (int i = 0; i < read; i++)
+                {
+                    buffer[offset + i] *= targetGain;
+                }
+
+                _currentGain = targetGain;
+                return read;
+            }
+
+            float delta = targetGain - startGain;
+            for (int f = 0; f < frames; f++)
+            {
+                float gain = startGain + delta * (f + 1) / frames;
+                int baseIndex = offset + f * channels;
+                for (int ch = 0; ch < channels; ch++)
+                {
+                    buffer[baseIndex + ch] *= gain;
+                }
+            }
+
+            int tailStart = offset + frames * channels;
+            for (int i = tailStart; i < offset + read; i++)
+            {
+                buffer[i] *= targetGain;
+            }
+
+            _currentGain = targetGain;
+            return read;
+        }
     }
 
     /// <summary>计算首段音频前还需补足的静音采样点数。</summary>
@@ -275,7 +366,7 @@ internal sealed class AudioPlaybackSession : IAsyncDisposable
         };
     }
 
-    private static WasapiOut CreateAndStartDevice(BufferedWaveProvider buffer, out MMDevice? endpoint)
+    private WasapiOut CreateAndStartDevice(BufferedWaveProvider buffer, out MMDevice? endpoint)
     {
         endpoint = null;
         MMDevice? mmDevice = null;
@@ -301,6 +392,8 @@ internal sealed class AudioPlaybackSession : IAsyncDisposable
                         provider = new MonoToStereoSampleProvider(provider);
                     }
 
+                    provider = new LiveGainSampleProvider(provider, _volumeProvider);
+
                     device = new WasapiOut(mmDevice, AudioClientShareMode.Shared, true, WasapiLatencyMs);
                     device.Init(provider.ToWaveProvider());
                     device.Play();
@@ -320,8 +413,9 @@ internal sealed class AudioPlaybackSession : IAsyncDisposable
                 Trace.WriteLine($"[VeloTrans] 托管重采样初始化失败，回退默认 WASAPI：{ex.Message}");
             }
 
+            ISampleProvider fallback = new LiveGainSampleProvider(buffer.ToSampleProvider(), _volumeProvider);
             device = new WasapiOut(AudioClientShareMode.Shared, true, WasapiLatencyMs);
-            device.Init(buffer);
+            device.Init(fallback.ToWaveProvider());
             device.Play();
             return device;
         }

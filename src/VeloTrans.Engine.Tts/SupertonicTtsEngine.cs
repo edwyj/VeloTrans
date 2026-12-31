@@ -277,7 +277,9 @@ public sealed class SupertonicTtsEngine : ITtsEngine
             FullMode = BoundedChannelFullMode.Wait,
         });
 
-        AudioPlaybackSession session = new(BufferRefillThreshold);
+        AudioPlaybackSession session = new(
+            BufferRefillThreshold,
+            volumeProvider: () => (float)Math.Clamp(_config.Tts.Volume, 0.0, 1.0));
         int prewarmSampleRate;
         bool abandoned;
         lock (_gate)

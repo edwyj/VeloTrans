@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text;
 using System.Windows.Media.Animation;
@@ -73,8 +74,10 @@ public partial class TranslateWindow : Wpf.Window
     private readonly DispatcherTimer _focusTimer;
     private readonly DispatcherTimer _hintTimer;
     private readonly DispatcherTimer _copySourceFlashTimer;
+    private readonly record struct SessionUiEvent(TranslateSessionState? State, string? Delta);
+
     private readonly DispatcherTimer _copyOutputFlashTimer;
-    private readonly StringBuilder _pendingOutput = new();
+    private readonly ConcurrentQueue<SessionUiEvent> _sessionEvents = new();
 
     private enum SpeakSide { None, Source, Output }
     private SpeakSide _speakSide;
@@ -84,6 +87,8 @@ public partial class TranslateWindow : Wpf.Window
     private bool _applyingMerge;
     private bool _ocrPendingActive;
     private bool _suppressLanguageChange;
+    private bool _suppressVolumeChange;
+    private double _ttsVolume = 1.0;
 
     private bool _preferCollapseSource;
     private bool _sourceCollapsedNow;
@@ -116,7 +121,8 @@ public partial class TranslateWindow : Wpf.Window
         ITtsEngine? tts = null,
         double initialWidth = 480,
         double initialOutputMaxHeight = 280,
-        bool collapseSource = false)
+        bool collapseSource = false,
+        double initialTtsVolume = 1.0)
     {
         _engine = engine ?? throw new ArgumentNullException(nameof(engine));
         _tts = tts;
@@ -127,6 +133,7 @@ public partial class TranslateWindow : Wpf.Window
         Width = ClampWidth(initialWidth);
         OutputTextBox.MaxHeight = ClampOutputMaxHeight(initialOutputMaxHeight);
         _preferCollapseSource = collapseSource;
+        SetTtsVolume(initialTtsVolume);
 
         SourceBox.ItemsSource = LanguageOption.All;
         TargetBox.ItemsSource = LanguageOption.All;
@@ -163,6 +170,45 @@ public partial class TranslateWindow : Wpf.Window
 
     /// <summary>用户切换「折叠 / 展开原文区」偏好后触发。</summary>
     public event Action<bool>? CollapseSourceChanged;
+
+    /// <summary>用户拖动音量滑块时实时触发（0.0 ~ 1.0）。</summary>
+    public event Action<double>? TtsVolumeChanged;
+
+    /// <summary>音量弹窗关闭或退出时触发（0.0 ~ 1.0），用于落盘保存。</summary>
+    public event Action<double>? TtsVolumeCommitted;
+
+    /// <summary>从外部同步朗读音量（0.0 ~ 1.0，不触发回写事件）。</summary>
+    public void SetTtsVolume(double volume)
+    {
+        double clamped = double.IsFinite(volume) ? Math.Clamp(volume, 0.0, 1.0) : 1.0;
+        _ttsVolume = clamped;
+        int percent = (int)Math.Round(clamped * 100.0);
+
+        _suppressVolumeChange = true;
+        try
+        {
+            VolumeSlider.Value = percent;
+        }
+        finally
+        {
+            _suppressVolumeChange = false;
+        }
+
+        UpdateVolumeVisual(percent);
+    }
+
+    private void UpdateVolumeVisual(int percent)
+    {
+        VolumePercentText.Text = $"{percent}%";
+        VolumeButton.ToolTip = $"调节朗读音量 ({percent}%)";
+        VolumeGlyph.Text = percent switch
+        {
+            <= 0 => "\uE74F",
+            <= 33 => "\uE993",
+            <= 66 => "\uE994",
+            _ => "\uE995",
+        };
+    }
 
     /// <summary>是否置顶。置顶时不因失焦隐藏。</summary>
     public bool IsPinned => PinButton.IsChecked == true;
@@ -621,6 +667,7 @@ public partial class TranslateWindow : Wpf.Window
         _focusTimer.Stop();
         _dismissTracker.Reset();
         _outsideClickWatcher.Stop();
+        VolumePopup.IsOpen = false;
         StopSpeaking();
         _session.Cancel();
         if (IsVisible)
@@ -642,12 +689,17 @@ public partial class TranslateWindow : Wpf.Window
         _hintTimer.Stop();
         _copySourceFlashTimer.Stop();
         _copyOutputFlashTimer.Stop();
+        VolumePopup.IsOpen = false;
         _outsideClickWatcher.Dispose();
         StopSpeaking();
         _session.StateChanged -= OnSessionStateChanged;
         _session.DeltaReceived -= OnSessionDelta;
         _engine.StatusChanged -= OnEngineStatusChanged;
         _session.Cancel();
+        while (_sessionEvents.TryDequeue(out _))
+        {
+        }
+
         if (IsVisible)
         {
             Hide();
@@ -735,7 +787,7 @@ public partial class TranslateWindow : Wpf.Window
             && screenPxY >= rect.Y
             && screenPxY < rect.Y + rect.Height;
 
-        bool dropdownOpen = SourceBox.IsDropDownOpen || TargetBox.IsDropDownOpen;
+        bool dropdownOpen = SourceBox.IsDropDownOpen || TargetBox.IsDropDownOpen || VolumePopup.IsOpen;
         if (_dismissTracker.RecordMouseDown(isInside, dropdownOpen, IsPinned))
         {
             HideCard();
@@ -1007,6 +1059,44 @@ public partial class TranslateWindow : Wpf.Window
     private void CopyOutputButton_Click(object sender, Wpf.RoutedEventArgs e)
         => CopyToClipboard(OutputTextBox.Text, isSource: false);
 
+    private void TranslateButton_Click(object sender, Wpf.RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(SourceTextBox.Text))
+        {
+            ShowHint("请先输入要翻译的文本", isError: false, brushKey: MutedBrush);
+            SourceTextBox.Focus();
+            return;
+        }
+
+        _session.RetranslateNow();
+    }
+
+    private void VolumeButton_Click(object sender, Wpf.RoutedEventArgs e)
+    {
+        VolumePopup.IsOpen = !VolumePopup.IsOpen;
+    }
+
+    private void VolumeSlider_ValueChanged(object sender, Wpf.RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!_ready || _suppressVolumeChange)
+        {
+            return;
+        }
+
+        int percent = Math.Clamp((int)Math.Round(e.NewValue), 0, 100);
+        _ttsVolume = percent / 100.0;
+        UpdateVolumeVisual(percent);
+        TtsVolumeChanged?.Invoke(_ttsVolume);
+    }
+
+    private void VolumePopup_Closed(object? sender, EventArgs e)
+    {
+        if (_ready && !_detached)
+        {
+            TtsVolumeCommitted?.Invoke(_ttsVolume);
+        }
+    }
+
     private void SpeakSourceButton_Click(object sender, Wpf.RoutedEventArgs e)
         => ToggleSpeak(SpeakSide.Source, SourceTextBox.Text, SelectedLanguage(SourceBox));
 
@@ -1037,7 +1127,8 @@ public partial class TranslateWindow : Wpf.Window
         _speakSide = side;
         UpdateSpeakButtons();
 
-        _ = SpeakInBackgroundAsync(generation, text, language);
+        // 放到后台线程池执行，避免引擎路由、词典正则与 WASAPI PreWarm 阻塞 UI 线程。
+        _ = Task.Run(() => SpeakInBackgroundAsync(generation, text, language));
     }
 
     private async Task SpeakInBackgroundAsync(int generation, string text, Language language)
@@ -1331,7 +1422,7 @@ public partial class TranslateWindow : Wpf.Window
 
     private void OnEngineStatusChanged(object? sender, EngineStatusSnapshot snapshot)
     {
-        Dispatcher.InvokeAsync(() => ApplyEngineStatus(snapshot), DispatcherPriority.Background);
+        Dispatcher.InvokeAsync(() => ApplyEngineStatus(snapshot), DispatcherPriority.Normal);
     }
 
     private void ApplyEngineStatus(EngineStatusSnapshot snapshot)
@@ -1361,7 +1452,8 @@ public partial class TranslateWindow : Wpf.Window
 
     private void OnSessionStateChanged(TranslateSessionState state)
     {
-        Dispatcher.InvokeAsync(() => ApplySessionState(state), DispatcherPriority.Background);
+        _sessionEvents.Enqueue(new SessionUiEvent(state, null));
+        ScheduleSessionFlush();
     }
 
     private void ApplySessionState(TranslateSessionState state)
@@ -1374,11 +1466,6 @@ public partial class TranslateWindow : Wpf.Window
         _sessionState = state;
         if (state.Phase == TranslatePhase.Running)
         {
-            lock (_pendingOutput)
-            {
-                _pendingOutput.Clear();
-            }
-
             OutputTextBox.Clear();
             UpdateOutputVisibility(forceVisible: true);
         }
@@ -1388,44 +1475,66 @@ public partial class TranslateWindow : Wpf.Window
 
     private void OnSessionDelta(string delta)
     {
-        lock (_pendingOutput)
-        {
-            _pendingOutput.Append(delta);
-        }
+        _sessionEvents.Enqueue(new SessionUiEvent(null, delta));
+        ScheduleSessionFlush();
+    }
 
+    private void ScheduleSessionFlush()
+    {
         if (Interlocked.Exchange(ref _flushScheduled, 1) != 0)
         {
             return;
         }
 
-        _ = Dispatcher.InvokeAsync(FlushOutput, DispatcherPriority.Render);
+        _ = Dispatcher.InvokeAsync(FlushSessionEvents, DispatcherPriority.Render);
     }
 
-    private void FlushOutput()
+    private void FlushSessionEvents()
     {
         Interlocked.Exchange(ref _flushScheduled, 0);
         if (_detached)
         {
-            lock (_pendingOutput)
+            while (_sessionEvents.TryDequeue(out _))
             {
-                _pendingOutput.Clear();
             }
 
             return;
         }
 
-        string chunk;
-        lock (_pendingOutput)
+        StringBuilder? batch = null;
+        while (_sessionEvents.TryDequeue(out SessionUiEvent item))
         {
-            chunk = _pendingOutput.ToString();
-            _pendingOutput.Clear();
+            if (item.State is { } state)
+            {
+                if (batch is { Length: > 0 })
+                {
+                    AppendOutputBatch(batch.ToString());
+                    batch.Clear();
+                }
+
+                ApplySessionState(state);
+            }
+            else if (!string.IsNullOrEmpty(item.Delta))
+            {
+                batch ??= new StringBuilder();
+                batch.Append(item.Delta);
+            }
         }
 
-        if (chunk.Length == 0)
+        if (batch is { Length: > 0 })
         {
-            return;
+            AppendOutputBatch(batch.ToString());
         }
 
+        // 处理竞态：清标志位后若刚好又有新事件入队，立即再排一次刷新。
+        if (!_sessionEvents.IsEmpty)
+        {
+            ScheduleSessionFlush();
+        }
+    }
+
+    private void AppendOutputBatch(string chunk)
+    {
         if (OutputSection.Visibility != Wpf.Visibility.Visible)
         {
             OutputSection.Visibility = Wpf.Visibility.Visible;

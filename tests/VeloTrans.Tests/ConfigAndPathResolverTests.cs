@@ -96,6 +96,7 @@ public class ConfigAndPathResolverTests
         service.Config.Llm.CpuThreads = 6;
         service.Config.Llm.Temperature = 0.3;
         service.Config.Tts.Speed = 1.25;
+        service.Config.Tts.Volume = 0.65;
         service.Config.Tts.SpeakerId = 3;
         service.Config.Ocr.AutoMergeLines = false;
         service.Config.Ocr.IdleTimeoutSeconds = 120;
@@ -115,6 +116,7 @@ public class ConfigAndPathResolverTests
         Assert.Equal(6, reloaded.Config.Llm.CpuThreads);
         Assert.Equal(0.3, reloaded.Config.Llm.Temperature);
         Assert.Equal(1.25, reloaded.Config.Tts.Speed);
+        Assert.Equal(0.65, reloaded.Config.Tts.Volume);
         Assert.Equal(3, reloaded.Config.Tts.SpeakerId);
         Assert.False(reloaded.Config.Ocr.AutoMergeLines);
         Assert.Equal(120, reloaded.Config.Ocr.IdleTimeoutSeconds);

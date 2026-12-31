@@ -48,6 +48,7 @@ public partial class SettingsWindow : Window
             ["tts.ModelDir"] = TtsModelDirError,
             ["tts.SpeakerId"] = TtsError,
             ["tts.Speed"] = TtsError,
+            ["tts.Volume"] = TtsError,
             ["ocr.Engine"] = OcrEngineError,
             ["ocr.ModelDir"] = OcrModelDirError,
         };
@@ -98,6 +99,9 @@ public partial class SettingsWindow : Window
         TtsModelDirBox.Text = draft.TtsModelDir;
         SpeakerIdBox.Text = draft.TtsSpeakerId.ToString();
         TtsSpeedBox.Text = draft.TtsSpeed.ToString("0.##");
+        int volumePercent = (int)Math.Round(Math.Clamp(draft.TtsVolume, SettingsDraft.MinVolume, SettingsDraft.MaxVolume) * 100.0);
+        TtsVolumeSlider.Value = volumePercent;
+        TtsVolumeValueText.Text = $"{volumePercent}%";
         OcrEngineBox.SelectedIndex = IndexOf(SettingsDraft.OcrEngines, draft.OcrEngine);
         OcrModelDirBox.Text = draft.OcrModelDir;
         AutoMergeLinesBox.IsChecked = draft.OcrAutoMergeLines;
@@ -182,7 +186,16 @@ public partial class SettingsWindow : Window
         }
 
         draft.TtsSpeed = speed;
+        draft.TtsVolume = Math.Clamp(Math.Round(TtsVolumeSlider.Value) / 100.0, SettingsDraft.MinVolume, SettingsDraft.MaxVolume);
         return draft;
+    }
+
+    private void TtsVolumeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (TtsVolumeValueText is not null)
+        {
+            TtsVolumeValueText.Text = $"{(int)Math.Round(e.NewValue)}%";
+        }
     }
 
     private static int ReadInt(TextBox box, string field, string label, List<SettingsError> errors)

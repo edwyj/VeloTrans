@@ -77,6 +77,8 @@ public sealed class SettingsDraft
 {
     public const double MinSpeed = 0.5;
     public const double MaxSpeed = 2.0;
+    public const double MinVolume = 0.0;
+    public const double MaxVolume = 1.0;
 
     public const int MinIdleTimeoutSeconds = 0;
     public const int MaxIdleTimeoutSeconds = 86400;
@@ -103,6 +105,7 @@ public sealed class SettingsDraft
     public string TtsModelDir { get; set; } = string.Empty;
     public int TtsSpeakerId { get; set; }
     public double TtsSpeed { get; set; } = 1.0;
+    public double TtsVolume { get; set; } = 1.0;
     public string OcrEngine { get; set; } = "RapidOcr";
     public string OcrModelDir { get; set; } = string.Empty;
     public bool OcrAutoMergeLines { get; set; }
@@ -128,6 +131,7 @@ public sealed class SettingsDraft
             TtsModelDir = config.Tts.ModelDir,
             TtsSpeakerId = config.Tts.SpeakerId,
             TtsSpeed = config.Tts.Speed,
+            TtsVolume = Math.Clamp(double.IsFinite(config.Tts.Volume) ? config.Tts.Volume : 1.0, MinVolume, MaxVolume),
             OcrEngine = config.Ocr.Engine,
             OcrModelDir = config.Ocr.ModelDir,
             OcrAutoMergeLines = config.Ocr.AutoMergeLines,
@@ -195,6 +199,11 @@ public sealed class SettingsDraft
             errors.Add(new SettingsError("tts.Speed", $"语速须在 {MinSpeed:0.0} ~ {MaxSpeed:0.0} 之间"));
         }
 
+        if (double.IsNaN(TtsVolume) || TtsVolume < MinVolume || TtsVolume > MaxVolume)
+        {
+            errors.Add(new SettingsError("tts.Volume", $"音量须在 {MinVolume:0%} ~ {MaxVolume:0%} 之间"));
+        }
+
         if (!OcrEngines.Contains(OcrEngine, StringComparer.OrdinalIgnoreCase))
         {
             errors.Add(new SettingsError("ocr.Engine", "OCR 引擎必须是 RapidOcr 或 WindowsOcr"));
@@ -231,6 +240,7 @@ public sealed class SettingsDraft
         config.Tts.ModelDir = TtsModelDir.Trim();
         config.Tts.SpeakerId = TtsSpeakerId;
         config.Tts.Speed = TtsSpeed;
+        config.Tts.Volume = TtsVolume;
         config.Ocr.Engine = OcrEngines.FirstOrDefault(e => string.Equals(e, OcrEngine, StringComparison.OrdinalIgnoreCase)) ?? "RapidOcr";
         config.Ocr.ModelDir = OcrModelDir.Trim();
         config.Ocr.AutoMergeLines = OcrAutoMergeLines;

@@ -390,6 +390,58 @@ public class AudioPlaybackSessionTests
         Assert.Equal(0f, floats[103]);
         Assert.Equal(0f, floats[104]);
     }
+
+    [Fact]
+    public void LiveGainSampleProvider_ScalesMutesClampsAndRampsSmoothly()
+    {
+        float volume = 1.0f;
+        var waveFormat = NAudio.Wave.WaveFormat.CreateIeeeFloatWaveFormat(24000, 1);
+        var source = new ConstantSampleProvider(waveFormat, 0.8f);
+        var gain = new AudioPlaybackSession.LiveGainSampleProvider(source, () => volume);
+
+        float[] buf = new float[8];
+
+        // 1.0：原样输出
+        Assert.Equal(8, gain.Read(buf, 0, 8));
+        Assert.All(buf, s => Assert.Equal(0.8f, s, 4));
+
+        // 播中切到 0.5：从 1.0 线性斜坡平滑下降到 0.5（无阶跃跳变）
+        volume = 0.5f;
+        Assert.Equal(8, gain.Read(buf, 0, 8));
+        Assert.True(buf[0] < 0.8f && buf[0] > 0.4f);
+        Assert.True(buf[0] > buf[7]);
+        Assert.Equal(0.4f, buf[7], 4);
+
+        // 下一块稳定在 0.5
+        Assert.Equal(8, gain.Read(buf, 0, 8));
+        Assert.All(buf, s => Assert.Equal(0.4f, s, 4));
+
+        // 0.0：斜坡过渡到静音，随后全 0
+        volume = 0.0f;
+        gain.Read(buf, 0, 8);
+        Assert.Equal(0.0f, buf[7], 4);
+        gain.Read(buf, 0, 8);
+        Assert.All(buf, s => Assert.Equal(0.0f, s, 4));
+
+        // 超界值与 NaN 钳制：>1 钳制到 1，NaN 回退到 1
+        volume = 2.5f;
+        gain.Read(buf, 0, 8);
+        Assert.Equal(0.8f, buf[7], 4);
+        volume = float.NaN;
+        gain.Read(buf, 0, 8);
+        Assert.All(buf, s => Assert.Equal(0.8f, s, 4));
+    }
+
+    private sealed class ConstantSampleProvider(NAudio.Wave.WaveFormat format, float value) : NAudio.Wave.ISampleProvider
+    {
+        public NAudio.Wave.WaveFormat WaveFormat => format;
+
+        public int Read(float[] buffer, int offset, int count)
+        {
+            Array.Fill(buffer, value, offset, count);
+            return count;
+        }
+    }
 }
 
 public class EnglishOovPreprocessorTests

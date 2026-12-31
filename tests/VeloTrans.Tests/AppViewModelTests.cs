@@ -103,6 +103,42 @@ public class AppViewModelTests
     }
 
     [Fact]
+    public async Task RapidRetranslate_PreservesCausalOrder_RunningThenDeltasThenCompleted()
+    {
+        await using var engine = new FakeEngine();
+        engine.Handler = (req, _) => req.SourceText == "first"
+            ? YieldAsync("A", "B")
+            : YieldAsync("X", "Y", "Z");
+
+        await using var session = new TranslateSession(engine, TimeSpan.Zero);
+        var events = new ConcurrentQueue<string>();
+        var secondDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        session.StateChanged += s =>
+        {
+            events.Enqueue($"S:{s.Phase}");
+            if (s.Phase == TranslatePhase.Completed && events.Count(e => e == "S:Running") >= 2)
+            {
+                secondDone.TrySetResult();
+            }
+        };
+        session.DeltaReceived += d => events.Enqueue($"D:{d}");
+
+        session.SetText("first");
+        session.RetranslateNow();
+        await secondDone.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        string[] seq = events.ToArray();
+        int lastRunning = Array.LastIndexOf(seq, "S:Running");
+        int lastCompleted = Array.LastIndexOf(seq, "S:Completed");
+        Assert.True(lastRunning >= 0 && lastCompleted > lastRunning, $"顺序异常：{string.Join(",", seq)}");
+
+        string[] afterLastRunning = seq[(lastRunning + 1)..lastCompleted];
+        Assert.All(afterLastRunning, e => Assert.StartsWith("D:", e));
+        Assert.True(afterLastRunning.Length >= 2);
+    }
+
+    [Fact]
     public async Task EngineFailure_ReportsFailedWithFirstLineOfMessage()
     {
         await using var engine = new FakeEngine();
