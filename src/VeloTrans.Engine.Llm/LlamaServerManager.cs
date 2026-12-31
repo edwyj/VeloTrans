@@ -42,6 +42,9 @@ public sealed class LlamaServerManager : ILlmEngine
     /// <summary>GPU 启动失败或首个 token 前失败后，暂不再尝试 GPU 的时间（避免每个请求都白等一次启动超时）。</summary>
     public static readonly TimeSpan GpuFailureBackoff = TimeSpan.FromMinutes(5);
 
+    /// <summary>因显存不足主动礼让后，暂不切回 GPU 的默认冷却时间（避免刚释放又立即抢回）。</summary>
+    public static readonly TimeSpan DefaultGpuYieldCooldown = TimeSpan.FromSeconds(60);
+
     private const int LogCapacity = 100;
     private const int StderrTailLines = 20;
     private const int HealthPollIntervalMs = 30;
@@ -78,6 +81,9 @@ public sealed class LlamaServerManager : ILlmEngine
     private long _lastActivityTicks;
     private long _lastGpuProbeTicks;
     private long _gpuSuspendedUntilTicks;
+    private long _gpuYieldCooldownUntilTicks;
+    private long _minResumeVramMb;
+    private long _observedGpuVramFootprintMb = LlamaDecisionPolicy.DefaultEstimatedGpuVramMb;
 
     private CancellationTokenSource? _lifetimeCts;
     private Task _monitorTask = Task.CompletedTask;
@@ -128,6 +134,9 @@ public sealed class LlamaServerManager : ILlmEngine
 
     /// <summary>等待 llama-server 通过 /health 的最长时间，默认 30 秒。</summary>
     public TimeSpan StartupTimeout { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>因显存低于礼让阈值而释放 GPU 后的冷却时间，默认 60 秒。</summary>
+    public TimeSpan GpuYieldCooldown { get; init; } = DefaultGpuYieldCooldown;
 
     public EngineStatusSnapshot CurrentStatus => _snapshot;
 
@@ -198,6 +207,8 @@ public sealed class LlamaServerManager : ILlmEngine
         await _lifecycleGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            _gpuYieldCooldownUntilTicks = 0;
+            _minResumeVramMb = 0;
             await StopCoreAsync().ConfigureAwait(false);
         }
         finally
@@ -215,10 +226,15 @@ public sealed class LlamaServerManager : ILlmEngine
             ThrowIfDisposed();
             _config.Llm.DeviceMode = mode;
             _gpuSuspendedUntilTicks = 0;
+            _gpuYieldCooldownUntilTicks = 0;
+            _minResumeVramMb = 0;
 
-            if (_session is { } session && _activeRequests == 0)
+            if (_session is { IsAlive: true } session && _activeRequests == 0)
             {
-                BackendDecision desired = DecideBackend(allowGpu: true, probeGpu: false);
+                BackendDecision desired = DecideBackend(
+                    allowGpu: true,
+                    probeGpu: mode == DeviceMode.Auto && session.Backend == ExecutionBackend.Cpu,
+                    currentBackend: session.Backend);
                 if (desired.Backend != session.Backend)
                 {
                     await StopCoreAsync().ConfigureAwait(false);
@@ -406,23 +422,50 @@ public sealed class LlamaServerManager : ILlmEngine
         try
         {
             ThrowIfDisposed();
-            BackendDecision decision = DecideBackend(allowGpu, probeGpu: true);
+            Session? current = _session is { IsAlive: true } s ? s : null;
+            BackendDecision decision = DecideBackend(allowGpu, probeGpu: true, currentBackend: current?.Backend);
 
-            if (_session is { IsAlive: true } alive && alive.Backend == decision.Backend)
+            if (current is not null && current.Backend == decision.Backend)
             {
+                if (current.Backend == ExecutionBackend.Gpu)
+                {
+                    _lastGpuProbeTicks = DateTime.UtcNow.Ticks;
+                }
+
                 if (reserveRequest)
                 {
                     _activeRequests++;
                 }
 
-                return alive;
+                return current;
             }
+
+            if (current is { Backend: ExecutionBackend.Gpu }
+                && decision.Backend == ExecutionBackend.Cpu
+                && _config.Llm.DeviceMode == DeviceMode.Auto
+                && _lastGpuStatus is { IsAvailable: true } lastGpu
+                && lastGpu.FreeVramMb < _config.Llm.YieldVramThresholdMb)
+            {
+                RecordVramYield();
+                AppendLog($"[VeloTrans] 剩余显存 {lastGpu.FreeVramMb} MB 低于礼让阈值 {_config.Llm.YieldVramThresholdMb} MB，归还显存（恢复门槛 {_minResumeVramMb} MB）");
+            }
+
+            long? freeVramBeforeGpuStart = decision.Backend == ExecutionBackend.Gpu && _lastGpuStatus is { IsAvailable: true } preGpu
+                ? preGpu.FreeVramMb
+                : null;
 
             await StopCoreAsync().ConfigureAwait(false);
             Session session = await StartCoreAsync(decision, ct).ConfigureAwait(false);
             _session = session;
             _lastActivityTicks = DateTime.UtcNow.Ticks;
             _lastGpuProbeTicks = _lastActivityTicks;
+
+            if (session.Backend == ExecutionBackend.Gpu)
+            {
+                _gpuYieldCooldownUntilTicks = 0;
+                _minResumeVramMb = 0;
+                ObserveGpuVramFootprint(freeVramBeforeGpuStart);
+            }
 
             if (reserveRequest)
             {
@@ -487,7 +530,7 @@ public sealed class LlamaServerManager : ILlmEngine
         }
     }
 
-    private BackendDecision DecideBackend(bool allowGpu, bool probeGpu)
+    private BackendDecision DecideBackend(bool allowGpu, bool probeGpu, ExecutionBackend? currentBackend)
     {
         if (!allowGpu || _config.Llm.DeviceMode == DeviceMode.CpuOnly)
         {
@@ -496,13 +539,22 @@ public sealed class LlamaServerManager : ILlmEngine
                 : "GPU 不可用");
         }
 
-        if (DateTime.UtcNow.Ticks < _gpuSuspendedUntilTicks)
+        if (currentBackend != ExecutionBackend.Gpu)
         {
-            return new BackendDecision(ExecutionBackend.Cpu, $"GPU 近期失败，退避至 {new DateTime(_gpuSuspendedUntilTicks, DateTimeKind.Utc).ToLocalTime():HH:mm:ss}");
+            long nowTicks = DateTime.UtcNow.Ticks;
+            if (nowTicks < _gpuSuspendedUntilTicks)
+            {
+                return new BackendDecision(ExecutionBackend.Cpu, $"GPU 近期失败，退避至 {new DateTime(_gpuSuspendedUntilTicks, DateTimeKind.Utc).ToLocalTime():HH:mm:ss}");
+            }
+
+            if (nowTicks < _gpuYieldCooldownUntilTicks)
+            {
+                return new BackendDecision(ExecutionBackend.Cpu, $"显存礼让冷却中，暂用 CPU 至 {new DateTime(_gpuYieldCooldownUntilTicks, DateTimeKind.Utc).ToLocalTime():HH:mm:ss}");
+            }
         }
 
         GpuStatus gpu = probeGpu ? _gpuMonitor.GetGpuStatus() : _lastGpuStatus ?? new GpuStatus(false, 0, 0, 0, "None", "未探测");
-        BackendDecision decision = LlamaDecisionPolicy.Decide(_config.Llm, gpu);
+        BackendDecision decision = LlamaDecisionPolicy.DecideForTransition(_config.Llm, gpu, currentBackend, _minResumeVramMb);
         if (probeGpu)
         {
             _lastGpuStatus = gpu;
@@ -510,6 +562,31 @@ public sealed class LlamaServerManager : ILlmEngine
         }
 
         return decision;
+    }
+
+    private void ObserveGpuVramFootprint(long? freeVramBeforeGpuStart)
+    {
+        GpuStatus after = _gpuMonitor.GetGpuStatus();
+        _lastGpuStatus = after;
+        _freeVramMb = after.IsAvailable ? after.FreeVramMb : null;
+
+        if (freeVramBeforeGpuStart is long before && after.IsAvailable)
+        {
+            long delta = before - after.FreeVramMb;
+            if (delta >= 256)
+            {
+                _observedGpuVramFootprintMb = Math.Clamp(delta, 512, 8192);
+                AppendLog($"[VeloTrans] 实测 GPU 显存占用约 {_observedGpuVramFootprintMb} MB（启动前 {before} MB → 启动后 {after.FreeVramMb} MB）");
+            }
+        }
+    }
+
+    private void RecordVramYield()
+    {
+        _minResumeVramMb = LlamaDecisionPolicy.ComputeResumeVramThresholdMb(_config.Llm, _observedGpuVramFootprintMb);
+        _gpuYieldCooldownUntilTicks = GpuYieldCooldown > TimeSpan.Zero
+            ? DateTime.UtcNow.Add(GpuYieldCooldown).Ticks
+            : 0;
     }
 
     private async Task<Session> StartCoreAsync(BackendDecision decision, CancellationToken ct)
@@ -813,7 +890,8 @@ public sealed class LlamaServerManager : ILlmEngine
         _freeVramMb = gpu.IsAvailable ? gpu.FreeVramMb : null;
         if (gpu.IsAvailable && gpu.FreeVramMb < _config.Llm.YieldVramThresholdMb)
         {
-            AppendLog($"[VeloTrans] 剩余显存 {gpu.FreeVramMb} MB 低于礼让阈值 {_config.Llm.YieldVramThresholdMb} MB，归还显存");
+            RecordVramYield();
+            AppendLog($"[VeloTrans] 剩余显存 {gpu.FreeVramMb} MB 低于礼让阈值 {_config.Llm.YieldVramThresholdMb} MB，归还显存（恢复门槛 {_minResumeVramMb} MB）");
             await StopCoreAsync().ConfigureAwait(false);
             return;
         }

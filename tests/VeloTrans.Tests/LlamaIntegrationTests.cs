@@ -316,6 +316,41 @@ public sealed class LlamaIntegrationTests
         Assert.Equal(EngineState.WarmCpu, engine.CurrentStatus.State);
     }
 
+    [RuntimeFact]
+    public async Task Auto_WarmGpu_ConsecutiveRequestsDoNotOscillateToCpu()
+    {
+        AppConfig config = CreateConfig();
+        config.Llm.DeviceMode = DeviceMode.Auto;
+        config.Llm.MinFreeVramMb = 2048;
+        config.Llm.YieldVramThresholdMb = 1024;
+        config.Llm.MaxGpuUtilPercent = 85;
+
+        var monitor = new SequenceGpuMonitor(
+            new GpuStatus(true, 3341, 8192, 3, "Mock"),   // 第 1 次冷启动探针 -> GPU
+            new GpuStatus(true, 1750, 8192, 95, "Mock"),  // GPU 启动后实测显存占用（delta=1591）
+            new GpuStatus(true, 1750, 8192, 95, "Mock"),  // 第 2 次请求：余额 < 2048 且利用率峰值 95% -> 仍保持 GPU
+            new GpuStatus(true, 1700, 8192, 98, "Mock")); // 第 3 次请求：余额 < 2048 且利用率峰值 98% -> 仍保持 GPU
+
+        await using var engine = new LlamaServerManager(config, monitor);
+
+        string r1 = await TranslateAsync(engine, new TranslationRequest("Hello, world!", Language.English, Language.Chinese));
+        Assert.True(Chinese.IsMatch(r1), r1);
+        Assert.Equal(EngineState.WarmGpu, engine.CurrentStatus.State);
+        int pid = engine.Server!.ProcessId;
+
+        string r2 = await TranslateAsync(engine, new TranslationRequest("Good morning!", Language.English, Language.Chinese));
+        Assert.True(Chinese.IsMatch(r2), r2);
+        Assert.Equal(EngineState.WarmGpu, engine.CurrentStatus.State);
+        Assert.Equal(ExecutionBackend.Gpu, engine.Server!.Backend);
+        Assert.Equal(pid, engine.Server.ProcessId);
+
+        string r3 = await TranslateAsync(engine, new TranslationRequest("See you later!", Language.English, Language.Chinese));
+        Assert.True(Chinese.IsMatch(r3), r3);
+        Assert.Equal(EngineState.WarmGpu, engine.CurrentStatus.State);
+        Assert.Equal(ExecutionBackend.Gpu, engine.Server!.Backend);
+        Assert.Equal(pid, engine.Server.ProcessId);
+    }
+
     // ------------------------------------------------------------ 辅助
 
     private static AppConfig CreateConfig()
@@ -382,6 +417,17 @@ public sealed class LlamaIntegrationTests
     private sealed class FixedGpuMonitor(GpuStatus status) : IGpuMonitor
     {
         public GpuStatus GetGpuStatus() => status;
+    }
+
+    private sealed class SequenceGpuMonitor(params GpuStatus[] statuses) : IGpuMonitor
+    {
+        private int _index;
+
+        public GpuStatus GetGpuStatus()
+        {
+            int idx = Interlocked.Increment(ref _index) - 1;
+            return statuses[Math.Min(idx, statuses.Length - 1)];
+        }
     }
 
     /// <summary>runtime 资产（llama-server.exe 与模型）齐备时才真正执行，否则显示为跳过。</summary>
