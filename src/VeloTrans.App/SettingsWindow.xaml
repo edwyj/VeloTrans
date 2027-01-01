@@ -230,7 +230,7 @@
                                 Background="{DynamicResource ChipBrush}"
                                 CornerRadius="5"
                                 Padding="{TemplateBinding Padding}">
-                            <ContentPresenter VerticalAlignment="Center" />
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
@@ -517,24 +517,42 @@
                 <Border Style="{StaticResource SectionCard}">
                     <StackPanel>
                         <TextBlock Text="离线 TTS 与 OCR" Style="{StaticResource SectionTitle}" />
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                            <TextBlock Text="中文音色" Style="{StaticResource FieldLabel}" />
-                            <ComboBox x:Name="ChineseVoiceBox" Width="215" Style="{StaticResource SettingComboBox}" />
-                            <Button x:Name="PreviewChineseVoiceButton" Content="试听" Margin="8,0,0,0"
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="126" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="中文音色" Style="{StaticResource FieldLabel}" />
+                            <ComboBox x:Name="ChineseVoiceBox" Grid.Column="1" MinWidth="140" Style="{StaticResource SettingComboBox}" />
+                            <Button x:Name="PreviewChineseVoiceButton" Grid.Column="2" Content="试听"
+                                    Width="68" Padding="8,0" Margin="8,0,0,0"
                                     Style="{StaticResource ChipButton}" Click="PreviewChineseVoiceButton_Click" />
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                            <TextBlock Text="英文音色" Style="{StaticResource FieldLabel}" />
-                            <ComboBox x:Name="EnglishVoiceBox" Width="215" Style="{StaticResource SettingComboBox}" />
-                            <Button x:Name="PreviewEnglishVoiceButton" Content="试听" Margin="8,0,0,0"
+                        </Grid>
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="126" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="英文音色" Style="{StaticResource FieldLabel}" />
+                            <ComboBox x:Name="EnglishVoiceBox" Grid.Column="1" MinWidth="140" Style="{StaticResource SettingComboBox}" />
+                            <Button x:Name="PreviewEnglishVoiceButton" Grid.Column="2" Content="试听"
+                                    Width="68" Padding="8,0" Margin="8,0,0,0"
                                     Style="{StaticResource ChipButton}" Click="PreviewEnglishVoiceButton_Click" />
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                            <TextBlock Text="日文音色" Style="{StaticResource FieldLabel}" />
-                            <ComboBox x:Name="JapaneseVoiceBox" Width="215" Style="{StaticResource SettingComboBox}" />
-                            <Button x:Name="PreviewJapaneseVoiceButton" Content="试听" Margin="8,0,0,0"
+                        </Grid>
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="126" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="日文音色" Style="{StaticResource FieldLabel}" />
+                            <ComboBox x:Name="JapaneseVoiceBox" Grid.Column="1" MinWidth="140" Style="{StaticResource SettingComboBox}" />
+                            <Button x:Name="PreviewJapaneseVoiceButton" Grid.Column="2" Content="试听"
+                                    Width="68" Padding="8,0" Margin="8,0,0,0"
                                     Style="{StaticResource ChipButton}" Click="PreviewJapaneseVoiceButton_Click" />
-                        </StackPanel>
+                        </Grid>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                             <TextBlock Text="朗读音量" Style="{StaticResource FieldLabel}" />
                             <Slider x:Name="TtsVolumeSlider"

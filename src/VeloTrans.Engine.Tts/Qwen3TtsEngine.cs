@@ -42,7 +42,8 @@ public sealed class Qwen3TtsEngine : ITtsEngine
     private const int AudiblePreRollSamples = OutputSampleRate * 15 / 1000; // 15 ms
     private const long MinGpuFreeVramMb = 1280;
 
-    private static readonly TimeSpan BufferRefillThreshold = TimeSpan.FromMilliseconds(4000);
+    private static readonly TimeSpan BufferRefillThreshold = TimeSpan.FromSeconds(8);
+    private static readonly TimeSpan PlaybackBufferDuration = TimeSpan.FromSeconds(120);
     private static readonly TimeSpan SegmentPause = TimeSpan.FromMilliseconds(120);
     private static readonly TimeSpan DefaultIdleCheckInterval = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan SegmentRequestTimeout = TimeSpan.FromSeconds(90);
@@ -323,7 +324,8 @@ public sealed class Qwen3TtsEngine : ITtsEngine
         var sessionCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _idleCts.Token);
         var playback = new AudioPlaybackSession(
             BufferRefillThreshold,
-            volumeProvider: ReadLiveVolume);
+            volumeProvider: ReadLiveVolume,
+            bufferDuration: PlaybackBufferDuration);
 
         CancellationTokenSource? previousCts;
         AudioPlaybackSession? previousPlayback;
@@ -380,6 +382,12 @@ public sealed class Qwen3TtsEngine : ITtsEngine
                 for (int segIdx = 0; segIdx < segments.Count; segIdx++)
                 {
                     ct.ThrowIfCancellationRequested();
+                    if (segIdx > 0)
+                    {
+                        // 仅在段与段之间（上一条 HTTP 响应已完全排空并关闭后）做缓冲节流，避免阻塞 TCP 写端触发超时。
+                        await playback.WaitUntilBelowAsync(ct).ConfigureAwait(false);
+                    }
+
                     string segment = segments[segIdx];
                     string json = BuildRequestJson(segment, resolved, voice);
 
@@ -391,6 +399,7 @@ public sealed class Qwen3TtsEngine : ITtsEngine
                     {
                         Content = new StringContent(json, Encoding.UTF8, "application/json"),
                     };
+                    req.Headers.ConnectionClose = true;
 
                     using HttpResponseMessage resp = await _http
                         .SendAsync(req, HttpCompletionOption.ResponseHeadersRead, segCt)
@@ -457,7 +466,6 @@ public sealed class Qwen3TtsEngine : ITtsEngine
                         }
                         else
                         {
-                            await playback.WaitUntilBelowAsync(segCt).ConfigureAwait(false);
                             playback.AddRawStreamChunk(sampleBuf.AsSpan(0, sampleCount), OutputSampleRate);
                         }
                     }
@@ -555,6 +563,7 @@ public sealed class Qwen3TtsEngine : ITtsEngine
                 {
                     Content = new StringContent(json, Encoding.UTF8, "application/json"),
                 };
+                req.Headers.ConnectionClose = true;
 
                 using HttpResponseMessage resp = await _http
                     .SendAsync(req, HttpCompletionOption.ResponseHeadersRead, segCt)
