@@ -958,33 +958,20 @@ public class Qwen3TtsEngineUnitTests
     }
 
     [Fact]
-    public void ShouldStartCpuStreaming_BuffersUntilThresholdAndAdaptsToObservedRtf()
+    public void SplitForCpuPlayback_SplitsLongFirstSentenceAndPreservesSubsequentSentences()
     {
-        const int sr = Qwen3TtsEngine.OutputSampleRate;
-        Assert.False(Qwen3TtsEngine.ShouldStartCpuStreaming(0, sr, TimeSpan.FromSeconds(1), streamEnded: true));
-        Assert.False(Qwen3TtsEngine.ShouldStartCpuStreaming(sr, sr, TimeSpan.FromMilliseconds(500), streamEnded: false));
-        Assert.True(Qwen3TtsEngine.ShouldStartCpuStreaming(sr, sr, TimeSpan.FromMilliseconds(500), streamEnded: true));
+        Assert.Empty(Qwen3TtsEngine.SplitForCpuPlayback(string.Empty));
+        Assert.Empty(Qwen3TtsEngine.SplitForCpuPlayback("   \r\n  "));
+        Assert.Equal(["你好，世界。"], Qwen3TtsEngine.SplitForCpuPlayback("你好，世界。"));
 
-        // 1.5s buffered, RTF 0.92 / 1.02 (<= 1.05 tolerance) => stream live immediately
-        Assert.True(Qwen3TtsEngine.ShouldStartCpuStreaming(sr * 3 / 2, sr, TimeSpan.FromMilliseconds(1380), streamEnded: false));
-        Assert.True(Qwen3TtsEngine.ShouldStartCpuStreaming(sr * 3 / 2, sr, TimeSpan.FromMilliseconds(1530), streamEnded: false));
+        const string longParagraph =
+            "原因很直接：此时 queueBack 指向的那个节点，刚才已经被 delete queueFront 释放过了。"
+            + "如果再写一次 delete queueBack，就会触发 double free，程序会直接崩溃或出现未定义行为。"
+            + "此外，如果尾指针没有同步置空，后续操作就会读写悬空指针。";
 
-        // RTF 1.20 => target pre-buffer is 1.5 + (1.2 - 1.0) * 10 = 3.5s
-        Assert.False(Qwen3TtsEngine.ShouldStartCpuStreaming(sr * 3 / 2, sr, TimeSpan.FromMilliseconds(1800), streamEnded: false));
-        Assert.True(Qwen3TtsEngine.ShouldStartCpuStreaming(sr * 7 / 2, sr, TimeSpan.FromMilliseconds(4200), streamEnded: false));
-
-        // 5.0s cap => even very slow CPU (RTF 1.80) starts playing at 5.0s
-        Assert.True(Qwen3TtsEngine.ShouldStartCpuStreaming(sr * 5, sr, TimeSpan.FromSeconds(9), streamEnded: false));
-    }
-
-    [Fact]
-    public void ComputeCpuTargetPrebufferSeconds_ScalesSmoothlyAndCapsAt5Seconds()
-    {
-        Assert.Equal(1.5, Qwen3TtsEngine.ComputeCpuTargetPrebufferSeconds(0.85), precision: 3);
-        Assert.Equal(1.5, Qwen3TtsEngine.ComputeCpuTargetPrebufferSeconds(1.05), precision: 3);
-        Assert.Equal(3.5, Qwen3TtsEngine.ComputeCpuTargetPrebufferSeconds(1.20), precision: 3);
-        Assert.Equal(5.0, Qwen3TtsEngine.ComputeCpuTargetPrebufferSeconds(1.80), precision: 3);
-        Assert.Equal(1.5, Qwen3TtsEngine.ComputeCpuTargetPrebufferSeconds(double.NaN), precision: 3);
+        IReadOnlyList<string> segments = Qwen3TtsEngine.SplitForCpuPlayback(longParagraph);
+        Assert.True(segments.Count >= 4, $"Expected >= 4 segments, got {segments.Count}");
+        Assert.All(segments, s => Assert.True(s.Length <= SentenceSplitter.MaxSentenceLength));
     }
 
     [Fact]

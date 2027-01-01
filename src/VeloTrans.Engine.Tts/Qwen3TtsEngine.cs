@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using VeloTrans.Core;
@@ -34,10 +33,6 @@ public sealed class Qwen3TtsEngine : ITtsEngine
     public const string DefaultJapaneseVoice = "ono_anna";
 
     internal const int GpuMaxSegmentChars = 220;
-    internal const int CpuMaxSegmentChars = 220;
-    internal static readonly TimeSpan CpuMinPrebufferDuration = TimeSpan.FromMilliseconds(1500);
-    internal static readonly TimeSpan CpuMaxPrebufferDuration = TimeSpan.FromSeconds(5);
-    internal const double CpuImmediateStreamRtf = 1.05;
 
     private const int DefaultMaxSegmentChars = GpuMaxSegmentChars;
     private const int StreamReadBufferBytes = 4096;
@@ -305,57 +300,18 @@ public sealed class Qwen3TtsEngine : ITtsEngine
     }
 
     /// <summary>
-    /// 根据实测 RTF 平滑计算 CPU 模式的目标起步预缓冲时长（1.5 s ~ 5.0 s）。
+    /// CPU 模式切句：按 <see cref="SentenceSplitter.SplitForStreaming"/> 对首句长句在首个合理子句处切一刀以缩短首声等待，
+    /// 后续保持短整句（每句独立重置 KV-Cache 并完整合成后整块播放，杜绝句内卡顿）。
     /// </summary>
-    internal static double ComputeCpuTargetPrebufferSeconds(double observedRtf)
+    internal static IReadOnlyList<string> SplitForCpuPlayback(string? text)
     {
-        if (!double.IsFinite(observedRtf) || observedRtf <= CpuImmediateStreamRtf)
+        if (string.IsNullOrWhiteSpace(text))
         {
-            return CpuMinPrebufferDuration.TotalSeconds;
+            return [];
         }
 
-        return Math.Clamp(
-            CpuMinPrebufferDuration.TotalSeconds + (observedRtf - 1.0) * 10.0,
-            CpuMinPrebufferDuration.TotalSeconds,
-            CpuMaxPrebufferDuration.TotalSeconds);
-    }
-
-    /// <summary>
-    /// CPU 模式平滑自适应起播判定：
-    /// - 至少攒够 1.5 s（吸收帧抖动），短句结束则立刻开播；
-    /// - 实测 RTF ≤ 1.05 时直接边下边播，避免 1.5 s 采样波动误判触发长静默；
-    /// - 更慢的 CPU 平滑抬升预缓冲（上限 5.0 s），绝不整段扣留 10–20 s 造成中途无声。
-    /// </summary>
-    internal static bool ShouldStartCpuStreaming(
-        int bufferedSamples,
-        int sampleRate,
-        TimeSpan streamingElapsed,
-        bool streamEnded)
-    {
-        if (bufferedSamples <= 0)
-        {
-            return false;
-        }
-
-        if (streamEnded)
-        {
-            return true;
-        }
-
-        if (sampleRate <= 0)
-        {
-            return false;
-        }
-
-        double bufferedSeconds = bufferedSamples / (double)sampleRate;
-        if (bufferedSeconds < CpuMinPrebufferDuration.TotalSeconds)
-        {
-            return false;
-        }
-
-        double observedRtf = streamingElapsed.TotalSeconds / bufferedSeconds;
-        double targetSeconds = ComputeCpuTargetPrebufferSeconds(observedRtf);
-        return bufferedSeconds >= targetSeconds;
+        string cleaned = StripControlChars(text).Trim();
+        return cleaned.Length == 0 ? [] : SentenceSplitter.SplitForStreaming(cleaned);
     }
 
     public Task SpeakAsync(string text, Language language, CancellationToken cancellationToken = default)
@@ -440,8 +396,9 @@ public sealed class Qwen3TtsEngine : ITtsEngine
                 Touch();
 
                 bool onGpu = IsRunningOnGpu;
-                int maxSegmentChars = onGpu ? GpuMaxSegmentChars : CpuMaxSegmentChars;
-                IReadOnlyList<string> segments = SplitIntoSegments(cleaned, maxSegmentChars);
+                IReadOnlyList<string> segments = onGpu
+                    ? SplitIntoSegments(cleaned, GpuMaxSegmentChars)
+                    : SplitForCpuPlayback(cleaned);
 
                 bool sentFirstAudible = false;
                 for (int segIdx = 0; segIdx < segments.Count; segIdx++)
@@ -478,13 +435,42 @@ public sealed class Qwen3TtsEngine : ITtsEngine
                     await using Stream stream = await resp.Content.ReadAsStreamAsync(segCt).ConfigureAwait(false);
                     byte[] rawBuf = new byte[StreamReadBufferBytes];
                     float[] sampleBuf = new float[StreamReadBufferBytes / 2 + 1];
-                    var preRoll = new Queue<float>(AudiblePreRollSamples + 16);
-                    bool segmentStreamingLive = onGpu
-                        || (segIdx > 0 && playback.CurrentBufferedDuration > TimeSpan.FromMilliseconds(500));
-                    List<float>? cpuPending = segmentStreamingLive ? null : new List<float>(OutputSampleRate * 2);
-                    Stopwatch? streamClock = null;
                     int carry = -1;
 
+                    if (!onGpu)
+                    {
+                        // CPU 持续推理 RTF > 1.0，改为整句收完再整块播放：句内零卡顿，且每句重置 KV-Cache。
+                        var sentenceSamples = new List<float>(OutputSampleRate * 4);
+                        while (true)
+                        {
+                            int read = await stream.ReadAsync(rawBuf, segCt).ConfigureAwait(false);
+                            if (read <= 0)
+                            {
+                                break;
+                            }
+
+                            Touch();
+                            int sampleCount = DecodePcm16Le(rawBuf.AsSpan(0, read), ref carry, sampleBuf);
+                            for (int s = 0; s < sampleCount; s++)
+                            {
+                                sentenceSamples.Add(sampleBuf[s]);
+                            }
+                        }
+
+                        if (sentenceSamples.Count > 0)
+                        {
+                            TimeSpan pause = segIdx < segments.Count - 1
+                                ? SentenceSplitter.RecommendedPauseAfter(segment)
+                                : TimeSpan.Zero;
+                            playback.Add(new TtsAudioClip([.. sentenceSamples], OutputSampleRate), pause);
+                            sentFirstAudible = true;
+                        }
+
+                        continue;
+                    }
+
+                    // GPU 路径：维持 0 ms 预缓冲真流式开播（~80 ms）。
+                    var preRoll = new Queue<float>(AudiblePreRollSamples + 16);
                     while (true)
                     {
                         int read = await stream.ReadAsync(rawBuf, segCt).ConfigureAwait(false);
@@ -493,7 +479,6 @@ public sealed class Qwen3TtsEngine : ITtsEngine
                             break;
                         }
 
-                        streamClock ??= Stopwatch.StartNew();
                         Touch();
                         int sampleCount = DecodePcm16Le(rawBuf.AsSpan(0, read), ref carry, sampleBuf);
                         if (sampleCount == 0)
@@ -501,39 +486,7 @@ public sealed class Qwen3TtsEngine : ITtsEngine
                             continue;
                         }
 
-                        ReadOnlySpan<float> readySamples;
-                        if (!sentFirstAudible && !segmentStreamingLive)
-                        {
-                            int audibleIdx = FindFirstAudibleIndex(sampleBuf.AsSpan(0, sampleCount), AudibleThreshold);
-                            if (audibleIdx < 0)
-                            {
-                                for (int i = 0; i < sampleCount; i++)
-                                {
-                                    preRoll.Enqueue(sampleBuf[i]);
-                                    if (preRoll.Count > AudiblePreRollSamples)
-                                    {
-                                        preRoll.Dequeue();
-                                    }
-                                }
-
-                                continue;
-                            }
-
-                            int keepFromPreRoll = Math.Max(0, AudiblePreRollSamples - audibleIdx);
-                            while (preRoll.Count > keepFromPreRoll)
-                            {
-                                preRoll.Dequeue();
-                            }
-
-                            int skip = Math.Max(0, audibleIdx - AudiblePreRollSamples);
-                            int tailLen = sampleCount - skip;
-                            float[] firstChunk = new float[preRoll.Count + tailLen];
-                            preRoll.CopyTo(firstChunk, 0);
-                            Array.Copy(sampleBuf, skip, firstChunk, preRoll.Count, tailLen);
-                            preRoll.Clear();
-                            readySamples = firstChunk;
-                        }
-                        else if (!sentFirstAudible)
+                        if (!sentFirstAudible)
                         {
                             int audibleIdx = FindFirstAudibleIndex(sampleBuf.AsSpan(0, sampleCount), AudibleThreshold);
                             if (audibleIdx < 0)
@@ -565,30 +518,10 @@ public sealed class Qwen3TtsEngine : ITtsEngine
 
                             playback.AddRawStreamChunk(firstChunk, OutputSampleRate, isFirstAudibleChunk: true);
                             sentFirstAudible = true;
-                            continue;
                         }
                         else
                         {
-                            readySamples = sampleBuf.AsSpan(0, sampleCount);
-                        }
-
-                        if (!segmentStreamingLive && cpuPending is not null)
-                        {
-                            cpuPending.AddRange(readySamples);
-                            if (ShouldStartCpuStreaming(cpuPending.Count, OutputSampleRate, streamClock?.Elapsed ?? TimeSpan.Zero, streamEnded: false))
-                            {
-                                playback.AddRawStreamChunk(
-                                    CollectionsMarshal.AsSpan(cpuPending),
-                                    OutputSampleRate,
-                                    isFirstAudibleChunk: !sentFirstAudible);
-                                sentFirstAudible = true;
-                                segmentStreamingLive = true;
-                                cpuPending.Clear();
-                            }
-                        }
-                        else
-                        {
-                            playback.AddRawStreamChunk(readySamples, OutputSampleRate);
+                            playback.AddRawStreamChunk(sampleBuf.AsSpan(0, sampleCount), OutputSampleRate);
                         }
                     }
 
@@ -596,26 +529,8 @@ public sealed class Qwen3TtsEngine : ITtsEngine
                     {
                         float[] fallback = preRoll.ToArray();
                         preRoll.Clear();
-                        if (cpuPending is not null)
-                        {
-                            cpuPending.AddRange(fallback);
-                        }
-                        else
-                        {
-                            playback.AddRawStreamChunk(fallback, OutputSampleRate, isFirstAudibleChunk: true);
-                            sentFirstAudible = true;
-                        }
-                    }
-
-                    if (cpuPending is { Count: > 0 }
-                        && ShouldStartCpuStreaming(cpuPending.Count, OutputSampleRate, streamClock?.Elapsed ?? TimeSpan.Zero, streamEnded: true))
-                    {
-                        playback.AddRawStreamChunk(
-                            CollectionsMarshal.AsSpan(cpuPending),
-                            OutputSampleRate,
-                            isFirstAudibleChunk: !sentFirstAudible);
+                        playback.AddRawStreamChunk(fallback, OutputSampleRate, isFirstAudibleChunk: true);
                         sentFirstAudible = true;
-                        cpuPending.Clear();
                     }
 
                     if (sentFirstAudible && segIdx < segments.Count - 1)
