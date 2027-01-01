@@ -18,7 +18,7 @@ if (-not (Test-Path $slnPath) -or -not (Test-Path $appProj)) {
 
 [xml]$projXml = Get-Content $appProj -Raw -Encoding UTF8
 $appVersion = ($projXml.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ } | Select-Object -First 1)
-if (-not $appVersion) { $appVersion = "0.1.0" }
+if (-not $appVersion) { $appVersion = "0.2.0" }
 
 $distRoot = Join-Path $repoRoot "dist"
 $liteDir = Join-Path $distRoot "VeloTrans-$Runtime-lite"

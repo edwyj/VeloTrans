@@ -501,7 +501,7 @@
                                   Style="{StaticResource SettingCheckBox}" />
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="软件版本" Style="{StaticResource FieldLabel}" />
-                            <TextBlock x:Name="VersionValueText" Text="v0.1.0" VerticalAlignment="Center"
+                            <TextBlock x:Name="VersionValueText" Text="v0.2.0" VerticalAlignment="Center"
                                        Foreground="{DynamicResource MutedBrush}" Margin="0,0,10,0" />
                             <Button x:Name="CheckUpdateButton" Content="检查更新"
                                     Style="{StaticResource ChipButton}" Click="CheckUpdateButton_Click" />
