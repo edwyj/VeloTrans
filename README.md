@@ -69,8 +69,9 @@ VeloTrans 专为替代臃肿、慢响应、依赖云端接口的传统桌面翻�
 - **🎮 有独显自动加速，核显自动测速择优，闲置零显存**  
   检测到独显空闲时自动启用 Vulkan 加速，整段译文秒出；仅配备核显的轻薄本首次运行会在空闲时静默实测 CPU 与核显速度并缓存（择优使用，也可在「设置」里随时重测）；空闲自动退出翻译进程，**显存占用彻底归零**。
 
-- **🔊 自然流畅的离线语音朗读**  
-  全离线本地语音合成（中/英 Kokoro v1.1 + 日文 Supertonic 3），纯 CPU 驱动、不到 1 秒开口。自带常见技术词与英文专名发音优化，支持 `0%–200%` 音量调节（超 100% 自动防破音）。
+- **🔊 双档离线语音朗读（高清流式 / 轻量纯 CPU）**  
+  - **高清版（Qwen3-TTS 0.6B `Q5_K`，基于 `speech.cpp`）**：真人级中 / 英 / 日自然语音，配独显时约 80 ms 流式开口（~6× 实时）、闲置自动释放显存；内置 9 款音色，中 / 英 / 日可独立选择并一键试听；纯 CPU 下自动整句合成避免卡顿。
+  - **轻量纯 CPU 版（Kokoro v1.1 FP32 + Supertonic 3 int8）**：纯 CPU ~3× 实时、不到 1 秒开口，专为无独显轻薄本打造；「模型管理」按硬件自动推荐档位，支持 `0%–200%` 软限幅音量调节与中文数字读音规范化。
 
 - **📷 精准离线截图 OCR 与原生交互**  
   离线多语种文字识别（中 / 英 / 日）精准适配多屏异构缩放与竖屏副屏，支持一键合并断行；Win11 原生毛玻璃质感、无损划词取词（自动还原剪贴板）、外部双击防误触关闭、语种一键互换与可视化快捷键录制。
@@ -87,6 +88,7 @@ VeloTrans 专为替代臃肿、慢响应、依赖云端接口的传统桌面翻�
 1. 前往 [GitHub Releases](https://github.com/edwyj/VeloTrans/releases) 下载 **`VeloTrans-Setup-x.y.z-x64.exe`**。
 2. 双击安装（自动跟随系统语言显示**简体中文 / English**，无需管理员权限，默认安装至 `%LocalAppData%\Programs\VeloTrans`）。
 3. 首次启动会自动弹出 **模型管理** 引导窗口，点击 **「一键下载全部」** 即可完成全部本地组件配置：
+   - 根据本机是否具备独显，自动推荐下载 **高清版 TTS（Qwen3-TTS 0.6B，~895 MB）** 或 **轻量纯 CPU 版 TTS（Kokoro + Supertonic 3，~530 MB）**，双档也可按需并存。
    - 默认启用 **自动故障转移**：优先官方源（Hugging Face / GitHub），连接失败或超时自动切换至 **ModelScope / HF-Mirror / gh-proxy.com**，支持 `.part` 断点续传并实时显示当前下载域名与速度。
    - 安装版将配置与模型独立存放于 `%LocalAppData%\VeloTrans\`，**覆盖升级保留配置与模型**，卸载时可选择是否保留。
 
@@ -117,7 +119,8 @@ VeloTrans 专为替代臃肿、慢响应、依赖云端接口的传统桌面翻�
 | **首次翻译（GPU 冷启动）** | 配独显时，打开后第一句约 **1.4 秒** | **1,443 ms** | 独显 `-dev Vulkan0 --no-warmup`（优化前 4,850 ms，提速 **3.4×**） |
 | **日常连续翻译（GPU 热态）** | 约 **0.05 秒**开始蹦字，整段秒出 | 首字 **~52 ms** · **130.4 tok/s**（Prompt **827 tok/s**） | `GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM=1` 防 WDDM 换出，SSE 流式输出 |
 | **玩游戏 / 闲置显存占用** | 完全不抢显卡资源 | **0 MB VRAM** | 子进程绑定 `JobObject`，空闲 15 分钟或低显存自动彻底退出 |
-| **离线语音朗读（纯 CPU，中 / 英）** | 点下不到 **1 秒**开口，长段边生成边播 | 短句 **783 ms**（RTF **0.34**）· 长句 **2,826 ms**（RTF **0.39**） | Kokoro v1.1 FP32（24 kHz，纯 CPU），`SplitForStreaming` 首子句抢先出声，支持 0%–200% 软限幅音量 |
+| **离线语音朗读（高清版，独显 Vulkan）** | 约 **0.1 秒**流式开口，真人级中 / 英 / 日语音 | 首包 **~80–130 ms** · RTF **0.16–0.19**（~6× 实时，闲置 0 显存） | `speech.exe` + Qwen3-TTS 0.6B `Q5_K`，9 音色可选与试听，纯 CPU 下自动切换整句合成防卡顿 |
+| **离线语音朗读（轻量纯 CPU 版，中 / 英）** | 点下不到 **1 秒**开口，长段边生成边播 | 短句 **783 ms**（RTF **0.34**）· 长句 **2,826 ms**（RTF **0.39**） | Kokoro v1.1 FP32（24 kHz，纯 CPU），`SplitForStreaming` 首子句抢先出声，支持 0%–200% 软限幅音量 |
 | **后台常驻内存占用** | 轻巧省内存，无浏览器内核 | **~69 MB** Private / **~122 MB** WS（预热 TTS 后 ~628 MB，0 显存） | 纯 `.NET 10 + WPF`，无 WebView2 / Electron |
 
 ---
@@ -143,7 +146,7 @@ VeloTrans 专为替代臃肿、慢响应、依赖云端接口的传统桌面翻�
 # 1. 下载离线运行时与模型（可选；也可启动后在图形界面下载）
 #    -Mirror 支持 auto（默认，自动切镜像）/ huggingface / modelscope
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-runtime.ps1
-# 仅下载指定模块：
+# 仅下载指定模块（tts 为高清版 Qwen3-TTS，tts-light 为轻量纯 CPU 版）：
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-runtime.ps1 -Only llm -Mirror auto
 
 # 2. Release 编译
@@ -170,7 +173,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release.ps1 -C
 
 - **`hotkeys`**：`selectionTranslate` / `inputPopup` / `screenshotOcr`
 - **`llm`**：`deviceMode`（`Auto` / `CpuOnly`）、`minFreeVramMb`（默认 `2048`）、`yieldVramThresholdMb`（默认 `1024`）、`maxGpuUtilPercent`（默认 `85`）、`idleTimeoutSeconds`（默认 `900`）及采样参数
-- **`tts`**：`engine`（`Auto` / `Kokoro` / `Matcha` / `Supertonic3`）、`modelDir`、`japaneseModelDir`、`speakerId`、`speed`、`volume`（`0.0 ~ 2.0`，默认 `1.0`）、`idleTimeoutSeconds`（默认 `900`）
+- **`tts`**：`engine`（`Auto` / `Qwen3` / `Lightweight` / `Kokoro` / `Matcha` / `Supertonic3`）、`qwenServerPath`、`qwenModelPath`、`chineseVoice`（默认 `serena`）、`englishVoice`（默认 `aiden`）、`japaneseVoice`（默认 `ono_anna`）、`modelDir`、`japaneseModelDir`、`speed`、`volume`（`0.0 ~ 2.0`，默认 `1.0`）、`idleTimeoutSeconds`（默认 `900`）
 - **`ocr`**：`engine`（`RapidOcr` / `WinRt`）、`autoMergeLines`、`idleTimeoutSeconds`（默认 `300`）
 - **`ui`**：`theme`（`System` / `Light` / `Dark`）、`startWithWindows`、`alwaysOnTop`、`popupWidth`、`popupOutputMaxHeight`、`collapseSource`、`autoCheckUpdates`（默认 `false`，保持纯离线）
 
@@ -201,7 +204,7 @@ VeloTrans/
 │   ├── VeloTrans.Core/             # 配置、双模式路径、语种检测、Prompt、段落合并
 │   ├── VeloTrans.Win32/            # JobObject、NVML+DXGI 监测、热键、取词、GDI 截图
 │   ├── VeloTrans.Engine.Llm/       # llama-server 生命周期、独显绑定、SSE 客户端
-│   ├── VeloTrans.Engine.Tts/       # Kokoro/Supertonic/Matcha、WASAPI 预热、OOV 音节表
+│   ├── VeloTrans.Engine.Tts/       # Qwen3-TTS / Kokoro / Supertonic / 中文数字规范化 / WASAPI
 │   ├── VeloTrans.Engine.Ocr/       # RapidOcrNet (PP-OCRv6)、WinRT 兜底
 │   └── VeloTrans.App/              # WPF 托盘、Acrylic 浮窗、模型管理、更新窗、设置窗
 ├── tests/VeloTrans.Tests/          # xUnit 单元测试与本地模型集成测试
