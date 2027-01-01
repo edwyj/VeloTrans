@@ -958,6 +958,34 @@ public class Qwen3TtsEngineUnitTests
     }
 
     [Fact]
+    public void ShouldStartCpuStreaming_BuffersUntilThresholdAndAdaptsToObservedRtf()
+    {
+        const int sr = Qwen3TtsEngine.OutputSampleRate;
+        Assert.False(Qwen3TtsEngine.ShouldStartCpuStreaming(0, sr, TimeSpan.FromSeconds(1), streamEnded: true));
+        Assert.False(Qwen3TtsEngine.ShouldStartCpuStreaming(sr, sr, TimeSpan.FromMilliseconds(500), streamEnded: false));
+        Assert.True(Qwen3TtsEngine.ShouldStartCpuStreaming(sr, sr, TimeSpan.FromMilliseconds(500), streamEnded: true));
+
+        // 1.5s buffered, elapsed 1.2s => RTF 0.80 <= 0.95 => stream live
+        Assert.True(Qwen3TtsEngine.ShouldStartCpuStreaming(sr * 3 / 2, sr, TimeSpan.FromMilliseconds(1200), streamEnded: false));
+
+        // 1.5s buffered, elapsed 1.8s => RTF 1.20 > 0.95 => keep buffering full segment
+        Assert.False(Qwen3TtsEngine.ShouldStartCpuStreaming(sr * 3 / 2, sr, TimeSpan.FromMilliseconds(1800), streamEnded: false));
+
+        // 20s buffered => safety cap forces flush even when RTF > 0.95
+        Assert.True(Qwen3TtsEngine.ShouldStartCpuStreaming(sr * 20, sr, TimeSpan.FromSeconds(30), streamEnded: false));
+    }
+
+    [Fact]
+    public void SplitIntoSegments_CpuUsesShorterLimitThanGpu()
+    {
+        string paragraph = string.Concat(Enumerable.Repeat("离线翻译让轻薄本也可以安静工作，并且完全保护隐私。", 7));
+        Assert.InRange(paragraph.Length, Qwen3TtsEngine.CpuMaxSegmentChars + 1, Qwen3TtsEngine.GpuMaxSegmentChars);
+
+        Assert.Single(Qwen3TtsEngine.SplitIntoSegments(paragraph, Qwen3TtsEngine.GpuMaxSegmentChars));
+        Assert.True(Qwen3TtsEngine.SplitIntoSegments(paragraph, Qwen3TtsEngine.CpuMaxSegmentChars).Count >= 2);
+    }
+
+    [Fact]
     public void BuildStreamChunkPcmBytes_NoPerChunkFadeOutOnMiddleChunksAndSoftLimits()
     {
         float[] input = Enumerable.Repeat(1.5f, 100).ToArray();
