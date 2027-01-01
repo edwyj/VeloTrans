@@ -194,11 +194,16 @@ public sealed class KokoroTtsEngine : ITtsEngine
             throw new ArgumentException("没有可合成的文本。", nameof(text));
         }
 
-        Language resolved = language == Language.Auto ? LanguageDetector.Detect(content) : language;
+        Language resolved = MultilingualTtsEngine.ResolveUtteranceLanguage(content, language);
         (OfflineTts Tts, EnglishOovPreprocessor Preprocessor, object NativeSync) session =
             await GetOrCreateAsync(ct).ConfigureAwait(false);
         try
         {
+            if (resolved == Language.Chinese)
+            {
+                content = ChineseTextNormalizer.Normalize(content);
+            }
+
             string normalized = session.Preprocessor.Normalize(content, resolved);
             int speakerId = ResolveSpeakerId(_config.Tts.SpeakerId, resolved);
             float speed = (float)Math.Clamp(_config.Tts.Speed, 0.1, 4.0);
@@ -215,7 +220,13 @@ public sealed class KokoroTtsEngine : ITtsEngine
     {
         lock (nativeSync)
         {
-            OfflineTtsGeneratedAudio audio = tts.Generate(text, speed, speakerId);
+            var generation = new OfflineTtsGenerationConfig
+            {
+                Sid = speakerId,
+                Speed = speed,
+                SilenceScale = 0.4f,
+            };
+            OfflineTtsGeneratedAudio audio = tts.GenerateWithConfig(text, generation, callback: null);
             try
             {
                 if (audio is null || audio.NumSamples <= 0)
@@ -241,6 +252,7 @@ public sealed class KokoroTtsEngine : ITtsEngine
         ArgumentNullException.ThrowIfNull(text);
         cancellationToken.ThrowIfCancellationRequested();
 
+        Language resolvedLanguage = MultilingualTtsEngine.ResolveUtteranceLanguage(text, language);
         IReadOnlyList<string> sentences = SentenceSplitter.SplitForStreaming(text);
 
         CancellationTokenSource cts = new();
@@ -271,7 +283,7 @@ public sealed class KokoroTtsEngine : ITtsEngine
             if (sentences.Count > 0)
             {
                 RaiseSpeakingChanged(true);
-                await RunPipelineAsync(sentences, language, cts).ConfigureAwait(false);
+                await RunPipelineAsync(sentences, resolvedLanguage, cts).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)

@@ -153,11 +153,16 @@ public sealed class MatchaTtsEngine : ITtsEngine
             throw new ArgumentException("没有可合成的文本。", nameof(text));
         }
 
-        Language resolved = language == Language.Auto ? LanguageDetector.Detect(content) : language;
+        Language resolved = MultilingualTtsEngine.ResolveUtteranceLanguage(content, language);
         (OfflineTts Tts, EnglishOovPreprocessor Preprocessor, object NativeSync) session =
             await GetOrCreateAsync(ct).ConfigureAwait(false);
         try
         {
+            if (resolved == Language.Chinese)
+            {
+                content = ChineseTextNormalizer.Normalize(content);
+            }
+
             string normalized = session.Preprocessor.Normalize(content, resolved);
             float speed = (float)Math.Clamp(_config.Tts.Speed, 0.1, 4.0);
             return await Task.Run(() => Generate(session.Tts, session.NativeSync, normalized, speed), ct)
@@ -199,6 +204,7 @@ public sealed class MatchaTtsEngine : ITtsEngine
         ArgumentNullException.ThrowIfNull(text);
         cancellationToken.ThrowIfCancellationRequested();
 
+        Language resolvedLanguage = MultilingualTtsEngine.ResolveUtteranceLanguage(text, language);
         IReadOnlyList<string> sentences = SentenceSplitter.SplitForStreaming(text);
 
         CancellationTokenSource cts = new();
@@ -229,7 +235,7 @@ public sealed class MatchaTtsEngine : ITtsEngine
             if (sentences.Count > 0)
             {
                 RaiseSpeakingChanged(true);
-                await RunPipelineAsync(sentences, language, cts).ConfigureAwait(false);
+                await RunPipelineAsync(sentences, resolvedLanguage, cts).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)

@@ -44,6 +44,13 @@ public static class SentenceSplitter
                     continue;
                 }
 
+                // 列表序号（如 "1. 第一点"、"2. 第二点"）的点号不是句末，避免把序号拆成独立短句。
+                if (c == '.' && IsListOrdinalDot(text, i))
+                {
+                    current.Append(c);
+                    continue;
+                }
+
                 // 连续标点（“？！”“……”）与紧跟的后引号 / 后括号归入本句。
                 while (i < length && (IsEnder(text[i]) || IsCloser(text[i])))
                 {
@@ -148,12 +155,66 @@ public static class SentenceSplitter
     }
 
     private const string ClauseSeparators = "，,、；;：:";
+    private const string OrdinalPrecedingBoundary = "。！？!?;；，,、：:（([【「『";
+
+    private static bool IsListOrdinalDot(string text, int dotIndex)
+    {
+        if (dotIndex <= 0 || dotIndex + 1 >= text.Length)
+        {
+            return false;
+        }
+
+        int pos = dotIndex - 1;
+        int digitCount = 0;
+        while (pos >= 0 && char.IsAsciiDigit(text[pos]))
+        {
+            digitCount++;
+            pos--;
+        }
+
+        if (digitCount is < 1 or > 3)
+        {
+            return false;
+        }
+
+        while (pos >= 0 && text[pos] is ' ' or '\t')
+        {
+            pos--;
+        }
+
+        if (pos >= 0 && text[pos] is not ('\r' or '\n') && OrdinalPrecedingBoundary.IndexOf(text[pos]) < 0)
+        {
+            return false;
+        }
+
+        char next = text[dotIndex + 1];
+        if (next is '.' or '\r' or '\n')
+        {
+            return false;
+        }
+
+        if (next is ' ' or '\t')
+        {
+            int after = dotIndex + 1;
+            while (after < text.Length && text[after] is ' ' or '\t')
+            {
+                after++;
+            }
+
+            return after < text.Length && text[after] is not ('\r' or '\n');
+        }
+
+        return IsCjkOrKana(next);
+    }
+
+    private static bool IsCjkOrKana(char c)
+        => c is (>= '\u3040' and <= '\u30FF') or (>= '\u3400' and <= '\u4DBF') or (>= '\u4E00' and <= '\u9FFF');
 
     private static bool ContainsCjkOrKana(string text)
     {
         foreach (char c in text)
         {
-            if (c is (>= '\u3040' and <= '\u30FF') or (>= '\u3400' and <= '\u4DBF') or (>= '\u4E00' and <= '\u9FFF'))
+            if (IsCjkOrKana(c))
             {
                 return true;
             }

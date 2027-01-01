@@ -147,7 +147,7 @@ public sealed class SupertonicTtsEngine : ITtsEngine
             throw new ArgumentException("没有可合成的文本。", nameof(text));
         }
 
-        Language resolved = language == Language.Auto ? LanguageDetector.Detect(content) : language;
+        Language resolved = MultilingualTtsEngine.ResolveUtteranceLanguage(content, language);
         (OfflineTts Tts, object NativeSync) session = await GetOrCreateAsync(ct).ConfigureAwait(false);
         try
         {
@@ -220,6 +220,7 @@ public sealed class SupertonicTtsEngine : ITtsEngine
         ArgumentNullException.ThrowIfNull(text);
         cancellationToken.ThrowIfCancellationRequested();
 
+        Language resolvedLanguage = MultilingualTtsEngine.ResolveUtteranceLanguage(text, language);
         IReadOnlyList<string> sentences = SentenceSplitter.SplitForStreaming(text);
 
         // 1. 取消上一次朗读的合成，并摘下它的播放会话。
@@ -251,7 +252,7 @@ public sealed class SupertonicTtsEngine : ITtsEngine
             if (sentences.Count > 0)
             {
                 RaiseSpeakingChanged(true);
-                await RunPipelineAsync(sentences, language, cts).ConfigureAwait(false);
+                await RunPipelineAsync(sentences, resolvedLanguage, cts).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)

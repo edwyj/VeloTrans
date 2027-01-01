@@ -38,6 +38,51 @@ public sealed class MultilingualTtsEngine : ITtsEngine
     public bool IsKokoroLoaded => _kokoro.IsLoaded;
     public bool IsSupertonicLoaded => _supertonic.IsLoaded;
 
+    /// <summary>
+    /// 整段统一解析朗读语种：结合文本实际内容兜底，避免 <c>Auto</c> 逐句重判导致双声线，
+    /// 或下拉框残留旧语种导致中文被英文声线硬念。
+    /// </summary>
+    internal static Language ResolveUtteranceLanguage(string? text, Language requested)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return requested;
+        }
+
+        Language detected = LanguageDetector.Detect(text);
+        if (requested == Language.Auto)
+        {
+            return detected;
+        }
+
+        // 日语纯汉字词（无假名）会被 Detect 判成 Chinese，尊重显式 Japanese。
+        if (requested == Language.Japanese && detected == Language.Chinese)
+        {
+            return Language.Japanese;
+        }
+
+        // 纯数字/符号（无拉丁字母也无中日文）尊重显式选择的语种。
+        if (detected == Language.English && !ContainsAsciiLetter(text))
+        {
+            return requested;
+        }
+
+        return detected;
+    }
+
+    private static bool ContainsAsciiLetter(string text)
+    {
+        foreach (char c in text)
+        {
+            if (char.IsAsciiLetter(c))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>根据配置与文本语种决定路由目标（纯逻辑，便于测试）。</summary>
     public ITtsEngine SelectEngine(string text, Language language)
     {
@@ -57,7 +102,7 @@ public sealed class MultilingualTtsEngine : ITtsEngine
             return _supertonic;
         }
 
-        Language resolved = language == Language.Auto ? LanguageDetector.Detect(text ?? string.Empty) : language;
+        Language resolved = ResolveUtteranceLanguage(text, language);
         if (resolved == Language.Japanese)
         {
             return _supertonic;
@@ -93,19 +138,21 @@ public sealed class MultilingualTtsEngine : ITtsEngine
     /// <summary>按语种路由并纯合成 PCM 波形（供测试校验）。</summary>
     public Task<TtsAudioClip> SynthesizeToSamplesAsync(string text, Language language, CancellationToken ct = default)
     {
-        ITtsEngine target = SelectEngine(text, language);
+        Language resolved = ResolveUtteranceLanguage(text, language);
+        ITtsEngine target = SelectEngine(text, resolved);
         return target switch
         {
-            MatchaTtsEngine m => m.SynthesizeToSamplesAsync(text, language, ct),
-            KokoroTtsEngine k => k.SynthesizeToSamplesAsync(text, language, ct),
-            SupertonicTtsEngine s => s.SynthesizeToSamplesAsync(text, language, ct),
+            MatchaTtsEngine m => m.SynthesizeToSamplesAsync(text, resolved, ct),
+            KokoroTtsEngine k => k.SynthesizeToSamplesAsync(text, resolved, ct),
+            SupertonicTtsEngine s => s.SynthesizeToSamplesAsync(text, resolved, ct),
             _ => throw new InvalidOperationException("未知的 TTS 子引擎。"),
         };
     }
 
     public async Task SpeakAsync(string text, Language language, CancellationToken cancellationToken = default)
     {
-        ITtsEngine target = SelectEngine(text, language);
+        Language resolved = ResolveUtteranceLanguage(text, language);
+        ITtsEngine target = SelectEngine(text, resolved);
 
         // 切换语种朗读时立即打断其他引擎，避免叠音。
         await Task.WhenAll(
@@ -114,7 +161,7 @@ public sealed class MultilingualTtsEngine : ITtsEngine
             ReferenceEquals(target, _supertonic) ? Task.CompletedTask : _supertonic.StopAsync(cancellationToken))
             .ConfigureAwait(false);
 
-        await target.SpeakAsync(text, language, cancellationToken).ConfigureAwait(false);
+        await target.SpeakAsync(text, resolved, cancellationToken).ConfigureAwait(false);
     }
 
     public Task StopAsync(CancellationToken cancellationToken = default)

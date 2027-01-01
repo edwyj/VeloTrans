@@ -96,6 +96,34 @@ public class SentenceSplitterTests
         Assert.Equal(TimeSpan.FromMilliseconds(110), SentenceSplitter.RecommendedPauseAfter("没有标点"));
         Assert.Equal(TimeSpan.Zero, SentenceSplitter.RecommendedPauseAfter("   "));
     }
+
+    [Fact]
+    public void Split_ListOrdinals_StayAttachedToFollowingText()
+    {
+        Assert.Equal(
+            ["1. 今天天气很好。", "2. 我买了3个苹果。"],
+            SentenceSplitter.Split("1. 今天天气很好。2. 我买了3个苹果。"));
+
+        Assert.Equal(
+            ["1. 第一点，2. 第二点。"],
+            SentenceSplitter.Split("1. 第一点，2. 第二点。"));
+
+        Assert.Equal(
+            ["1. 第一点", "2. 第二点"],
+            SentenceSplitter.Split("1. 第一点\n2. 第二点"));
+
+        Assert.Equal(
+            ["1.第一点。", "2.第二点。"],
+            SentenceSplitter.Split("1.第一点。2.第二点。"));
+
+        Assert.Equal(
+            ["I bought 2.", "Then I left."],
+            SentenceSplitter.Split("I bought 2. Then I left."));
+
+        Assert.Equal(
+            ["1...", "2..."],
+            SentenceSplitter.Split("1... 2..."));
+    }
 }
 
 public class SupertonicTtsEngineTests
@@ -779,5 +807,87 @@ public class EnglishOovPreprocessorTests
         Assert.Equal("H W N D", pp.Normalize("HWND", Language.English));
         Assert.Equal("M Q T T", pp.Normalize("MQTT", Language.English));
         Assert.Equal("C F G", pp.Normalize("cfg", Language.English));
+    }
+}
+
+public class ChineseTextNormalizerTests
+{
+    [Fact]
+    public void Normalize_OrdinalsThousandsPercentagesVersionsRangesAndSpaces()
+    {
+        Assert.Equal("1、 第一点，2、 第二点。", ChineseTextNormalizer.Normalize("1. 第一点，2. 第二点。"));
+        Assert.Equal("共3000元，累计1234567.89元", ChineseTextNormalizer.Normalize("共 3,000 元，累计 1,234,567.89 元"));
+        Assert.Equal("增长了百分之50，下降了负百分之3.5，满分百分之100", ChineseTextNormalizer.Normalize("增长了 50%，下降了 -3.5%，满分 100％"));
+        Assert.Equal("版本 v零点一点零，依赖一点二点三", ChineseTextNormalizer.Normalize("版本 v0.1.0，依赖 1.2.3"));
+        Assert.Equal("大约1到3个，音量百分之0到百分之200", ChineseTextNormalizer.Normalize("大约 1-3 个，音量 0%–200%"));
+        Assert.Equal("日期2026-01-01，模型 Hy-MT3-1.8B", ChineseTextNormalizer.Normalize("日期 2026-01-01，模型 Hy-MT3-1.8B"));
+        Assert.Equal("使用 GPU 和 FP32 加速，共123个", ChineseTextNormalizer.Normalize("使用 GPU 和 FP32 加速，共 123 个"));
+    }
+
+    [Fact]
+    public void Normalize_EmptyOrNull_ReturnsAsIs()
+    {
+        Assert.Equal(string.Empty, ChineseTextNormalizer.Normalize(string.Empty));
+        Assert.Null(ChineseTextNormalizer.Normalize(null!));
+    }
+}
+
+public class TtsLanguageResolutionTests
+{
+    [Theory]
+    [InlineData("1. 今天有 123 个任务。", Language.Auto, Language.Chinese)]
+    [InlineData("这是中文句子", Language.English, Language.Chinese)]
+    [InlineData("Hello world", Language.Chinese, Language.English)]
+    [InlineData("日本語", Language.Japanese, Language.Japanese)]
+    [InlineData("2026", Language.Chinese, Language.Chinese)]
+    [InlineData("2026", Language.Auto, Language.English)]
+    public void ResolveUtteranceLanguage_LocksExpectedLanguage(string text, Language requested, Language expected)
+    {
+        Assert.Equal(expected, MultilingualTtsEngine.ResolveUtteranceLanguage(text, requested));
+    }
+}
+
+[Trait("Category", "Integration")]
+public class KokoroChineseNormalizationIntegrationTests
+{
+    private static string? FindModelDir(string relativeSubPath, string markerFile)
+    {
+        DirectoryInfo? dir = new(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            string candidate = Path.Combine(dir.FullName, "runtime", "models", "tts", relativeSubPath);
+            if (File.Exists(Path.Combine(candidate, markerFile)))
+            {
+                return candidate;
+            }
+
+            dir = dir.Parent;
+        }
+
+        return null;
+    }
+
+    [Fact]
+    public async Task MultilingualTtsEngine_ChineseWithNumbersOrdinalsPercentVersion_SynthesizesCleanly()
+    {
+        string? kokoroDir = FindModelDir("kokoro-multi-lang-v1_1", "model.onnx");
+        string? supertonicDir = FindModelDir("supertonic-3-tts-int8", "tts.json");
+        Assert.NotNull(kokoroDir);
+        Assert.NotNull(supertonicDir);
+
+        AppConfig config = AppConfig.CreateDefault();
+        config.Tts.Engine = MultilingualTtsEngine.AutoEngine;
+        config.Tts.ModelDir = kokoroDir!;
+        config.Tts.JapaneseModelDir = supertonicDir!;
+        config.Tts.SpeakerId = 0;
+
+        await using var engine = new MultilingualTtsEngine(config, TimeSpan.FromSeconds(1));
+        TtsAudioClip clip = await engine.SynthesizeToSamplesAsync(
+            "1. 今天有 1,000 个任务，完成了 50%，版本 v0.1.0。2. 大约需要 1-3 分钟。",
+            Language.Auto);
+
+        Assert.Equal(24000, clip.SampleRate);
+        Assert.True(clip.Samples.Length > 24000 * 4, $"Clip too short: {clip.Samples.Length} samples");
+        Assert.True(clip.Samples.Max(Math.Abs) > 0.05f);
     }
 }
