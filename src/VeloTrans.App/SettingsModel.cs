@@ -86,6 +86,8 @@ public sealed class SettingsDraft
     public const int MaxVramMb = 1_000_000;
 
     public static readonly IReadOnlyList<string> Themes = ["System", "Light", "Dark"];
+    public static readonly IReadOnlyList<string> TtsEngines = ["Auto", "Qwen3", "Lightweight"];
+    private static readonly IReadOnlyList<string> LegacyTtsEngines = ["Kokoro", "Matcha", "Supertonic3"];
     public static readonly IReadOnlyList<string> OcrEngines = ["RapidOcr", "WindowsOcr"];
 
     public string SelectionTranslate { get; set; } = string.Empty;
@@ -104,6 +106,7 @@ public sealed class SettingsDraft
     public bool AlwaysOnTop { get; set; }
     public bool AutoCheckUpdates { get; set; }
 
+    public string TtsEngine { get; set; } = "Auto";
     public string TtsChineseVoice { get; set; } = Qwen3TtsEngine.DefaultChineseVoice;
     public string TtsEnglishVoice { get; set; } = Qwen3TtsEngine.DefaultEnglishVoice;
     public string TtsJapaneseVoice { get; set; } = Qwen3TtsEngine.DefaultJapaneseVoice;
@@ -134,6 +137,7 @@ public sealed class SettingsDraft
             StartWithWindows = StartupManager.IsEnabled(),
             AlwaysOnTop = config.Ui.AlwaysOnTop,
             AutoCheckUpdates = config.Ui.AutoCheckUpdates,
+            TtsEngine = NormalizeTtsEngineForUi(config.Tts.Engine),
             TtsChineseVoice = Qwen3TtsEngine.NormalizeVoice(config.Tts.ChineseVoice, Language.Chinese),
             TtsEnglishVoice = Qwen3TtsEngine.NormalizeVoice(config.Tts.EnglishVoice, Language.English),
             TtsJapaneseVoice = Qwen3TtsEngine.NormalizeVoice(config.Tts.JapaneseVoice, Language.Japanese),
@@ -191,6 +195,12 @@ public sealed class SettingsDraft
         if (!Themes.Contains(Theme, StringComparer.OrdinalIgnoreCase))
         {
             errors.Add(new SettingsError("ui.Theme", "主题必须是 System / Light / Dark 之一"));
+        }
+
+        if (!TtsEngines.Contains(TtsEngine, StringComparer.OrdinalIgnoreCase)
+            && !LegacyTtsEngines.Contains(TtsEngine, StringComparer.OrdinalIgnoreCase))
+        {
+            errors.Add(new SettingsError("tts.Engine", "TTS 引擎必须是 Auto / Qwen3 / Lightweight 之一"));
         }
 
         if (!Qwen3TtsEngine.SupportedVoiceIds.Contains(TtsChineseVoice?.Trim() ?? string.Empty))
@@ -262,6 +272,9 @@ public sealed class SettingsDraft
         config.Ui.AlwaysOnTop = AlwaysOnTop;
         config.Ui.AutoCheckUpdates = AutoCheckUpdates;
 
+        config.Tts.Engine = TtsEngines.FirstOrDefault(e => string.Equals(e, TtsEngine, StringComparison.OrdinalIgnoreCase))
+            ?? LegacyTtsEngines.FirstOrDefault(e => string.Equals(e, TtsEngine, StringComparison.OrdinalIgnoreCase))
+            ?? "Auto";
         config.Tts.ChineseVoice = Qwen3TtsEngine.NormalizeVoice(TtsChineseVoice, Language.Chinese);
         config.Tts.EnglishVoice = Qwen3TtsEngine.NormalizeVoice(TtsEnglishVoice, Language.English);
         config.Tts.JapaneseVoice = Qwen3TtsEngine.NormalizeVoice(TtsJapaneseVoice, Language.Japanese);
@@ -300,6 +313,23 @@ public sealed class SettingsDraft
 
         value = 0;
         return false;
+    }
+
+    private static string NormalizeTtsEngineForUi(string? raw)
+    {
+        string trimmed = raw?.Trim() ?? string.Empty;
+        if (string.Equals(trimmed, "Qwen3", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Qwen3";
+        }
+
+        if (string.Equals(trimmed, "Lightweight", StringComparison.OrdinalIgnoreCase)
+            || LegacyTtsEngines.Contains(trimmed, StringComparer.OrdinalIgnoreCase))
+        {
+            return "Lightweight";
+        }
+
+        return "Auto";
     }
 
     private static void CheckRange(List<SettingsError> errors, string field, string label, int value, int min, int max)

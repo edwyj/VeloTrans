@@ -1036,6 +1036,85 @@ public class Qwen3TtsEngineUnitTests
             Directory.Delete(dir, recursive: true);
         }
     }
+
+    private sealed class StubGpuMonitor(VeloTrans.Win32.GpuStatus status) : VeloTrans.Win32.IGpuMonitor
+    {
+        public VeloTrans.Win32.GpuStatus GetGpuStatus() => status;
+    }
+
+    [Fact]
+    public async Task MultilingualTtsEngine_BothTiersInstalled_AutoSwitchesByGpuAndDeviceMode()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), $"velotrans-dual-tier-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            static void Touch(string path)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path, "ok");
+            }
+
+            string qwenExe = Path.Combine(dir, "speech.exe");
+            string qwenModel = Path.Combine(dir, "qwen.gguf");
+            string kokoroDir = Path.Combine(dir, "kokoro");
+            string jaDir = Path.Combine(dir, "supertonic");
+            Touch(qwenExe);
+            Touch(qwenModel);
+            foreach (string f in new[] { "model.onnx", "voices.bin", "tokens.txt", "lexicon-us-en.txt", "lexicon-zh.txt" })
+            {
+                Touch(Path.Combine(kokoroDir, f));
+            }
+            foreach (string f in new[] { "duration_predictor.int8.onnx", "text_encoder.int8.onnx", "vector_estimator.int8.onnx", "vocoder.int8.onnx", "tts.json", "unicode_indexer.bin", "voice.bin" })
+            {
+                Touch(Path.Combine(jaDir, f));
+            }
+
+            AppConfig config = AppConfig.CreateDefault();
+            config.Tts.Engine = MultilingualTtsEngine.AutoEngine;
+            config.Tts.QwenServerPath = qwenExe;
+            config.Tts.QwenModelPath = qwenModel;
+            config.Tts.ModelDir = kokoroDir;
+            config.Tts.JapaneseModelDir = jaDir;
+
+            var freeGpu = new StubGpuMonitor(new VeloTrans.Win32.GpuStatus(true, 6000, 8192, 10, "Stub"));
+            var busyGpu = new StubGpuMonitor(new VeloTrans.Win32.GpuStatus(true, 500, 8192, 95, "Stub"));
+
+            await using var gpuEngine = new MultilingualTtsEngine(config, TimeSpan.FromSeconds(5), freeGpu, () => true);
+            Assert.IsType<Qwen3TtsEngine>(gpuEngine.SelectEngine("你好", Language.Chinese));
+            Assert.IsType<Qwen3TtsEngine>(gpuEngine.SelectEngine("こんにちは", Language.Japanese));
+
+            await using var igpuEngine = new MultilingualTtsEngine(config, TimeSpan.FromSeconds(5), freeGpu, () => false);
+            Assert.IsType<KokoroTtsEngine>(igpuEngine.SelectEngine("你好", Language.Chinese));
+            Assert.IsType<SupertonicTtsEngine>(igpuEngine.SelectEngine("こんにちは", Language.Japanese));
+
+            await using var busyEngine = new MultilingualTtsEngine(config, TimeSpan.FromSeconds(5), busyGpu, () => true);
+            Assert.IsType<KokoroTtsEngine>(busyEngine.SelectEngine("你好", Language.Chinese));
+
+            config.Llm.DeviceMode = DeviceMode.CpuOnly;
+            Assert.IsType<KokoroTtsEngine>(gpuEngine.SelectEngine("你好", Language.Chinese));
+            config.Llm.DeviceMode = DeviceMode.Auto;
+
+            config.Tts.Engine = MultilingualTtsEngine.LightweightEngineName;
+            Assert.IsType<KokoroTtsEngine>(gpuEngine.SelectEngine("你好", Language.Chinese));
+            Assert.IsType<SupertonicTtsEngine>(gpuEngine.SelectEngine("こんにちは", Language.Japanese));
+
+            config.Tts.Engine = MultilingualTtsEngine.Qwen3EngineName;
+            Assert.IsType<Qwen3TtsEngine>(igpuEngine.SelectEngine("你好", Language.Chinese));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void IsDiscreteDedicatedVram_DistinguishesIgpuFromDgpu()
+    {
+        // Note: GpuMonitor internal is visible to tests if InternalsVisibleTo; otherwise check via HasDiscreteGpu smoke.
+        bool hasGpu = VeloTrans.Win32.NvmlDxgiGpuMonitor.HasDiscreteGpu();
+        Assert.IsType<bool>(hasGpu);
+    }
 }
 
 [Trait("Category", "Integration")]

@@ -573,9 +573,9 @@ public class SettingsAndStartupTests
                 Assert.True(scrollBar.ActualHeight > 0, $"内容超高时应显示纵向滚动条（窗口高 {window.ActualHeight}）");
                 Assert.NotNull(scrollBar.Template.FindName("PART_Track", scrollBar));
 
-                // 六个下拉框的弹出层模板都能展开（设备、主题、中/英/日音色、OCR 引擎）。
+                // 七个下拉框的弹出层模板都能展开（设备、主题、朗读引擎、中/英/日音色、OCR 引擎）。
                 IReadOnlyList<System.Windows.Controls.ComboBox> boxes = FindVisuals<System.Windows.Controls.ComboBox>(window).ToList();
-                Assert.Equal(6, boxes.Count);
+                Assert.Equal(7, boxes.Count);
                 foreach (System.Windows.Controls.ComboBox box in boxes)
                 {
                     box.IsDropDownOpen = true;
@@ -703,5 +703,15 @@ public class SettingsDraftVoiceTests
         draft.TtsChineseVoice = "invalid_voice";
         IReadOnlyList<SettingsError> errors = draft.Validate();
         Assert.Contains(errors, e => e.Field == "tts.ChineseVoice");
+
+        draft.TtsChineseVoice = "serena";
+        draft.TtsEngine = "Lightweight";
+        Assert.Empty(draft.Validate());
+        draft.ApplyTo(config);
+        Assert.Equal("Lightweight", config.Tts.Engine);
+        Assert.Equal("Lightweight", SettingsDraft.FromConfig(config).TtsEngine);
+
+        draft.TtsEngine = "BadEngine";
+        Assert.Contains(draft.Validate(), e => e.Field == "tts.Engine");
     }
 }

@@ -2,6 +2,7 @@ using VeloTrans.Core;
 using VeloTrans.Core.Configuration;
 using VeloTrans.Core.Detection;
 using VeloTrans.Core.Engines;
+using VeloTrans.Win32;
 
 namespace VeloTrans.Engine.Tts;
 
@@ -14,6 +15,7 @@ public sealed class MultilingualTtsEngine : ITtsEngine
 {
     public const string AutoEngine = "Auto";
     public const string Qwen3EngineName = "Qwen3";
+    public const string LightweightEngineName = "Lightweight";
     public const string MatchaEngineName = "Matcha";
     public const string KokoroEngineName = "Kokoro";
     public const string SupertonicEngineName = "Supertonic3";
@@ -24,10 +26,14 @@ public sealed class MultilingualTtsEngine : ITtsEngine
     private readonly KokoroTtsEngine _kokoro;
     private readonly SupertonicTtsEngine _supertonic;
 
-    public MultilingualTtsEngine(AppConfig config, TimeSpan? idleCheckInterval = null)
+    public MultilingualTtsEngine(
+        AppConfig config,
+        TimeSpan? idleCheckInterval = null,
+        IGpuMonitor? gpuMonitor = null,
+        Func<bool>? hasDiscreteGpuProbe = null)
     {
         _config = config ?? throw new ArgumentNullException(nameof(config));
-        _qwen3 = new Qwen3TtsEngine(config, idleCheckInterval);
+        _qwen3 = new Qwen3TtsEngine(config, idleCheckInterval, gpuMonitor, hasDiscreteGpuProbe);
         _matcha = new MatchaTtsEngine(config, idleCheckInterval);
         _kokoro = new KokoroTtsEngine(config, idleCheckInterval);
         _supertonic = new SupertonicTtsEngine(
@@ -36,6 +42,8 @@ public sealed class MultilingualTtsEngine : ITtsEngine
             modelDirSelector: () => _config.Tts.JapaneseModelDir);
     }
 
+    public bool IsQwen3Available => _qwen3.IsAvailable();
+    public bool IsLightweightAvailable => _kokoro.IsAvailable() || _supertonic.IsAvailable();
     public bool IsQwen3Loaded => _qwen3.IsLoaded;
     public bool IsQwen3RunningOnGpu => _qwen3.IsRunningOnGpu;
     public bool IsMatchaLoaded => _matcha.IsLoaded;
@@ -111,18 +119,33 @@ public sealed class MultilingualTtsEngine : ITtsEngine
             return _supertonic;
         }
 
-        if (_qwen3.IsAvailable())
+        Language resolved = ResolveUtteranceLanguage(text, language);
+        ITtsEngine lightEngine = resolved == Language.Japanese
+            ? _supertonic
+            : (_kokoro.IsAvailable() ? _kokoro : _matcha);
+
+        if (string.Equals(mode, LightweightEngineName, StringComparison.OrdinalIgnoreCase))
+        {
+            return lightEngine;
+        }
+
+        bool qwenOk = _qwen3.IsAvailable();
+        bool lightReady = resolved == Language.Japanese
+            ? _supertonic.IsAvailable()
+            : _kokoro.IsAvailable();
+
+        if (qwenOk && lightReady)
+        {
+            // 双档均已安装时：独显空闲优先 Qwen3 高清流式，CpuOnly 或显存繁忙自动切轻量纯 CPU 3× 实时。
+            return _qwen3.CanPreferGpuNow() ? _qwen3 : lightEngine;
+        }
+
+        if (qwenOk)
         {
             return _qwen3;
         }
 
-        Language resolved = ResolveUtteranceLanguage(text, language);
-        if (resolved == Language.Japanese)
-        {
-            return _supertonic;
-        }
-
-        return _kokoro.IsAvailable() ? _kokoro : _matcha;
+        return lightEngine;
     }
 
     /// <summary>后台预热默认中/英 TTS 引擎（Qwen3 采用按需懒启动以保持空闲 0 显存与低内存）。</summary>

@@ -381,10 +381,24 @@
                                 <Border x:Name="TtsBadgeBorder" Style="{StaticResource StatusBadge}" Background="{DynamicResource ChipBrush}">
                                     <TextBlock x:Name="TtsBadgeText" Text="待下载" FontSize="10.5" FontWeight="Medium" Foreground="{DynamicResource WarnBrush}" />
                                 </Border>
-                                <TextBlock Text="约 895 MB" Margin="8,0,0,0" FontSize="11.5" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
+                                <TextBlock x:Name="TtsSizeText" Text="约 895 MB" Margin="8,0,0,0" FontSize="11.5" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
                             </StackPanel>
-                            <TextBlock Text="speech.cpp + Qwen3-TTS 0.6B（中 / 英 / 日，24 kHz 流式，9 音色）"
-                                       FontSize="11.5" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" />
+                            <StackPanel Orientation="Horizontal" Margin="0,6,0,2">
+                                <TextBlock Text="档位：" VerticalAlignment="Center" FontSize="11.5" Foreground="{DynamicResource MutedBrush}" />
+                                <ComboBox x:Name="TtsTierBox"
+                                          Width="285"
+                                          Height="24"
+                                          FontSize="11.5"
+                                          SelectedIndex="0"
+                                          Style="{StaticResource SettingComboBox}"
+                                          SelectionChanged="TtsTierBox_SelectionChanged">
+                                    <ComboBoxItem Content="高清版 · Qwen3-TTS 0.6B（推荐独显，895 MB）" />
+                                    <ComboBoxItem Content="轻量纯 CPU · Kokoro + Supertonic（530 MB）" />
+                                </ComboBox>
+                            </StackPanel>
+                            <TextBlock x:Name="TtsDescText"
+                                       Text="speech.cpp + Qwen3-TTS 0.6B（推荐独显，中 / 英 / 日，9 音色）"
+                                       FontSize="11.5" Foreground="{DynamicResource MutedBrush}" Margin="0,2,0,0" TextWrapping="Wrap" />
                             <TextBlock x:Name="TtsStatusText" FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" TextWrapping="Wrap" />
                         </StackPanel>
                         <Button x:Name="TtsActionButton" Grid.Column="2" Content="下载" VerticalAlignment="Center"

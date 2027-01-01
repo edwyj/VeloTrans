@@ -14,7 +14,17 @@ public enum RuntimeComponentKind
 {
     Llm,
     Tts,
+    TtsLight,
     Ocr,
+}
+
+public enum TtsModelTier
+{
+    /// <summary>高清版：speech.cpp + Qwen3-TTS 0.6B（推荐独显，约 895 MB）。</summary>
+    Qwen3Hd,
+
+    /// <summary>轻量纯 CPU 版：Kokoro v1.1 FP32 + Supertonic 3（推荐无独显轻薄本，约 530 MB，纯 CPU 3× 实时）。</summary>
+    LightweightCpu,
 }
 
 public enum DownloadMirror
@@ -77,6 +87,21 @@ public static class RuntimeAssetManager
 
     private const string QwenTtsHfMirrorUrl =
         "https://hf-mirror.com/sakasegawa/Qwen3-TTS-12Hz-0.6B-CustomVoice-GGUF/resolve/main/Qwen3-TTS-12Hz-0.6B-CustomVoice-Q5_K.gguf";
+
+    private const string KokoroArchiveUrl =
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_1.tar.bz2";
+
+    private const string SupertonicArchiveUrl =
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2";
+
+    private static readonly string[] KokoroRequiredFiles =
+    [
+        "model.onnx",
+        "voices.bin",
+        "tokens.txt",
+        "lexicon-us-en.txt",
+        "lexicon-zh.txt",
+    ];
 
     private static readonly TimeSpan DefaultHeaderTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan ApiTimeout = TimeSpan.FromSeconds(8);
@@ -233,9 +258,94 @@ public static class RuntimeAssetManager
         return false;
     }
 
-    /// <summary>检查 LLM / TTS / OCR 三大离线组件是否已就绪。</summary>
+    /// <summary>检查指定 TTS 档位（高清版 Qwen3 / 轻量纯 CPU 版 Kokoro + Supertonic）是否就绪。</summary>
+    public static ComponentStatus InspectTtsTierStatus(
+        AppConfig config,
+        TtsModelTier tier,
+        string? baseDir = null,
+        string? localAppDataOverride = null)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+
+        if (tier == TtsModelTier.LightweightCpu)
+        {
+            List<string> lightMissing = [];
+            string kokoroDir = PathResolver.ResolvePath(config.Tts.ModelDir, baseDir, localAppDataOverride);
+            bool kokoroOk = KokoroRequiredFiles.All(f => File.Exists(Path.Combine(kokoroDir, f)));
+            if (!kokoroOk)
+            {
+                lightMissing.Add("Kokoro 中/英模型");
+            }
+
+            string jaDir = PathResolver.ResolvePath(config.Tts.JapaneseModelDir, baseDir, localAppDataOverride);
+            if (!File.Exists(Path.Combine(jaDir, "tts.json")))
+            {
+                lightMissing.Add("Supertonic 日文模型");
+            }
+
+            return new ComponentStatus(
+                RuntimeComponentKind.TtsLight,
+                "语音朗读（TTS）",
+                "Kokoro v1.1 FP32 + Supertonic 3（推荐无独显轻薄本，纯 CPU 3× 实时）",
+                "约 530 MB",
+                lightMissing.Count == 0,
+                lightMissing.Count == 0 ? "已就绪" : $"缺少：{string.Join("、", lightMissing)}");
+        }
+
+        List<string> qwenMissing = [];
+        string qwenServerPath = PathResolver.ResolvePath(config.Tts.QwenServerPath, baseDir, localAppDataOverride);
+        string qwenModelPath = PathResolver.ResolvePath(config.Tts.QwenModelPath, baseDir, localAppDataOverride);
+        if (!File.Exists(qwenServerPath))
+        {
+            qwenMissing.Add("speech.exe");
+        }
+
+        if (!File.Exists(qwenModelPath))
+        {
+            qwenMissing.Add(Path.GetFileName(qwenModelPath));
+        }
+
+        return new ComponentStatus(
+            RuntimeComponentKind.Tts,
+            "语音朗读（TTS）",
+            "speech.cpp + Qwen3-TTS 0.6B（推荐独显，中 / 英 / 日，9 音色）",
+            "约 895 MB",
+            qwenMissing.Count == 0,
+            qwenMissing.Count == 0 ? "已就绪" : $"缺少：{string.Join("、", qwenMissing)}");
+    }
+
+    /// <summary>根据已安装状态与独显情况推荐默认 TTS 档位。</summary>
+    public static TtsModelTier RecommendTtsTier(
+        AppConfig config,
+        bool hasDiscreteGpu,
+        string? baseDir = null,
+        string? localAppDataOverride = null)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        if (InspectTtsTierStatus(config, TtsModelTier.Qwen3Hd, baseDir, localAppDataOverride).IsReady)
+        {
+            return TtsModelTier.Qwen3Hd;
+        }
+
+        if (InspectTtsTierStatus(config, TtsModelTier.LightweightCpu, baseDir, localAppDataOverride).IsReady)
+        {
+            return TtsModelTier.LightweightCpu;
+        }
+
+        return hasDiscreteGpu ? TtsModelTier.Qwen3Hd : TtsModelTier.LightweightCpu;
+    }
+
+    /// <summary>检查 LLM / TTS（高清版 Qwen3）/ OCR 三大离线组件是否已就绪。</summary>
     public static IReadOnlyList<ComponentStatus> InspectStatus(
         AppConfig config,
+        string? baseDir = null,
+        string? localAppDataOverride = null)
+        => InspectStatus(config, TtsModelTier.Qwen3Hd, baseDir, localAppDataOverride);
+
+    /// <summary>检查 LLM / 指定档位 TTS / OCR 三大离线组件是否已就绪。</summary>
+    public static IReadOnlyList<ComponentStatus> InspectStatus(
+        AppConfig config,
+        TtsModelTier ttsTier,
         string? baseDir = null,
         string? localAppDataOverride = null)
     {
@@ -254,18 +364,7 @@ public static class RuntimeAssetManager
             llmMissing.Add(Path.GetFileName(modelPath));
         }
 
-        List<string> ttsMissing = [];
-        string qwenServerPath = PathResolver.ResolvePath(config.Tts.QwenServerPath, baseDir, localAppDataOverride);
-        string qwenModelPath = PathResolver.ResolvePath(config.Tts.QwenModelPath, baseDir, localAppDataOverride);
-        if (!File.Exists(qwenServerPath))
-        {
-            ttsMissing.Add("speech.exe");
-        }
-
-        if (!File.Exists(qwenModelPath))
-        {
-            ttsMissing.Add(Path.GetFileName(qwenModelPath));
-        }
+        ComponentStatus ttsStatus = InspectTtsTierStatus(config, ttsTier, baseDir, localAppDataOverride);
 
         List<string> ocrMissing = [];
         string ocrDir = PathResolver.ResolvePath(config.Ocr.ModelDir, baseDir, localAppDataOverride);
@@ -286,13 +385,7 @@ public static class RuntimeAssetManager
                 "约 1.18 GB",
                 llmMissing.Count == 0,
                 llmMissing.Count == 0 ? "已就绪" : $"缺少：{string.Join("、", llmMissing)}"),
-            new ComponentStatus(
-                RuntimeComponentKind.Tts,
-                "语音朗读（TTS）",
-                "speech.cpp + Qwen3-TTS 0.6B（中 / 英 / 日，24 kHz 流式，9 音色）",
-                "约 895 MB",
-                ttsMissing.Count == 0,
-                ttsMissing.Count == 0 ? "已就绪" : $"缺少：{string.Join("、", ttsMissing)}"),
+            ttsStatus,
             new ComponentStatus(
                 RuntimeComponentKind.Ocr,
                 "截图识别（OCR）",
@@ -342,6 +435,9 @@ public static class RuntimeAssetManager
                     break;
                 case RuntimeComponentKind.Tts:
                     await DownloadTtsAsync(runtimeRoot, mirror, progress, basePct, spanPct, ct).ConfigureAwait(false);
+                    break;
+                case RuntimeComponentKind.TtsLight:
+                    await DownloadLightweightTtsAsync(runtimeRoot, mirror, progress, basePct, spanPct, ct).ConfigureAwait(false);
                     break;
                 case RuntimeComponentKind.Ocr:
                     await DownloadOcrAsync(runtimeRoot, progress, basePct, spanPct, ct).ConfigureAwait(false);
@@ -532,6 +628,52 @@ public static class RuntimeAssetManager
             basePct + spanPct * 0.10,
             spanPct * 0.90,
             ct).ConfigureAwait(false);
+    }
+
+    private static async Task DownloadLightweightTtsAsync(
+        string runtimeRoot,
+        DownloadMirror mirror,
+        IProgress<AssetDownloadProgress>? progress,
+        double basePct,
+        double spanPct,
+        CancellationToken ct)
+    {
+        string ttsRoot = Path.Combine(runtimeRoot, "models", "tts");
+        Directory.CreateDirectory(ttsRoot);
+
+        // 1. Kokoro v1.1 FP32（纯 CPU 3× 实时，中/英）
+        string kokoroDir = Path.Combine(ttsRoot, "kokoro-multi-lang-v1_1");
+        string kokoroArchive = Path.Combine(ttsRoot, "kokoro-multi-lang-v1_1.tar.bz2");
+        await DownloadFromCandidatesAsync(
+            BuildGitHubAssetUrls(KokoroArchiveUrl, mirror),
+            kokoroArchive,
+            RuntimeComponentKind.TtsLight,
+            progress,
+            basePct,
+            spanPct * 0.65,
+            ct).ConfigureAwait(false);
+
+        progress?.Report(new AssetDownloadProgress(
+            RuntimeComponentKind.TtsLight, "kokoro-multi-lang-v1_1.tar.bz2", 0, null, 0, basePct + spanPct * 0.65,
+            "正在解压 Kokoro 中/英语音模型…"));
+        await ExtractTarBz2Async(kokoroArchive, kokoroDir, ct).ConfigureAwait(false);
+
+        // 2. Supertonic 3 int8（纯 CPU，日文）
+        string jaDir = Path.Combine(ttsRoot, "supertonic-3-tts-int8");
+        string jaArchive = Path.Combine(ttsRoot, "supertonic-3-tts-int8.tar.bz2");
+        await DownloadFromCandidatesAsync(
+            BuildGitHubAssetUrls(SupertonicArchiveUrl, mirror),
+            jaArchive,
+            RuntimeComponentKind.TtsLight,
+            progress,
+            basePct + spanPct * 0.70,
+            spanPct * 0.25,
+            ct).ConfigureAwait(false);
+
+        progress?.Report(new AssetDownloadProgress(
+            RuntimeComponentKind.TtsLight, "supertonic-3-tts-int8.tar.bz2", 0, null, 0, basePct + spanPct * 0.95,
+            "正在解压 Supertonic 日文语音模型…"));
+        await ExtractTarBz2Async(jaArchive, jaDir, ct).ConfigureAwait(false);
     }
 
     private static async Task DownloadOcrAsync(

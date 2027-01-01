@@ -147,6 +147,47 @@ public class RuntimeAssetManagerTests
     }
 
     [Fact]
+    public void InspectTtsTierStatus_AndRecommendTtsTier_HandleDualTiers()
+    {
+        string appDir = TempDir();
+        string fakeLocalAppData = TempDir();
+        try
+        {
+            File.WriteAllText(Path.Combine(appDir, "installed.flag"), "");
+            string dataRoot = Path.Combine(fakeLocalAppData, "VeloTrans");
+            AppConfig config = AppConfig.CreateDefault();
+
+            static void Touch(string path)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path, "ok");
+            }
+
+            // Nothing installed: recommend by discrete GPU presence
+            Assert.Equal(TtsModelTier.Qwen3Hd, RuntimeAssetManager.RecommendTtsTier(config, hasDiscreteGpu: true, appDir, fakeLocalAppData));
+            Assert.Equal(TtsModelTier.LightweightCpu, RuntimeAssetManager.RecommendTtsTier(config, hasDiscreteGpu: false, appDir, fakeLocalAppData));
+            Assert.False(RuntimeAssetManager.InspectTtsTierStatus(config, TtsModelTier.LightweightCpu, appDir, fakeLocalAppData).IsReady);
+
+            // Install Lightweight tier only: prefer Lightweight even on GPU machine
+            foreach (string f in new[] { "model.onnx", "voices.bin", "tokens.txt", "lexicon-us-en.txt", "lexicon-zh.txt" })
+            {
+                Touch(Path.Combine(dataRoot, config.Tts.ModelDir, f));
+            }
+            Touch(Path.Combine(dataRoot, config.Tts.JapaneseModelDir, "tts.json"));
+
+            ComponentStatus light = RuntimeAssetManager.InspectTtsTierStatus(config, TtsModelTier.LightweightCpu, appDir, fakeLocalAppData);
+            Assert.True(light.IsReady);
+            Assert.Equal(RuntimeComponentKind.TtsLight, light.Kind);
+            Assert.Equal(TtsModelTier.LightweightCpu, RuntimeAssetManager.RecommendTtsTier(config, hasDiscreteGpu: true, appDir, fakeLocalAppData));
+        }
+        finally
+        {
+            Directory.Delete(appDir, recursive: true);
+            Directory.Delete(fakeLocalAppData, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task DownloadFromCandidatesAsync_PrimaryFailsOrReturnsHtml_AutoFallsBackToMirror()
     {
         string dir = TempDir();
