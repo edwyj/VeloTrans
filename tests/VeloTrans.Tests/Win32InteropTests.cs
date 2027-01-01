@@ -33,8 +33,9 @@ public class Win32InteropTests
         using var guard = new JobObjectGuard();
         Assert.False(guard.IsDisposed);
 
-        using var child = StartCmd("/c exit 0");
+        using var child = StartCmd("/c \"set /p = & exit /b 0\"");
         guard.Attach(child);
+        child.StandardInput.Close();
         Assert.True(child.WaitForExit(10000), "cmd.exe 应自行退出");
         Assert.Equal(0, child.ExitCode);
 

@@ -16,19 +16,20 @@ public class AppViewModelTests
     [Fact]
     public async Task Debounce_RapidInput_SendsOnlyTheFinalText()
     {
+        TimeSpan debounce = TimeSpan.FromMilliseconds(400);
         await using var engine = new FakeEngine();
-        await using var session = new TranslateSession(engine, ShortDebounce);
+        await using var session = new TranslateSession(engine, debounce);
 
         for (int i = 1; i <= 5; i++)
         {
             session.SetText("text " + i);
-            await Task.Delay(20);
+            await Task.Delay(5);
         }
 
         Assert.True(await engine.WaitForRequestCountAsync(1), "防抖结束后应发起且仅发起 1 次请求");
         Assert.Equal("text 5", engine.Requests[0].SourceText);
 
-        await Task.Delay(ShortDebounce + ShortDebounce);
+        await Task.Delay(debounce + TimeSpan.FromMilliseconds(150));
         Assert.Single(engine.Requests);
     }
 
@@ -53,14 +54,28 @@ public class AppViewModelTests
     {
         await using var engine = new FakeEngine();
         var firstCancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         engine.Handler = (request, token) => request.SourceText == "first"
             ? AwaitCancellationAsync(token, firstCancelled)
             : YieldAsync("second done");
 
         await using var session = new TranslateSession(engine, TimeSpan.Zero);
+        var outputLock = new object();
         var output = new StringBuilder();
-        session.DeltaReceived += d => output.Append(d);
-        session.StateChanged += _ => { };
+        session.DeltaReceived += d =>
+        {
+            lock (outputLock)
+            {
+                output.Append(d);
+            }
+        };
+        session.StateChanged += s =>
+        {
+            if (s.Phase == TranslatePhase.Completed)
+            {
+                secondCompleted.TrySetResult();
+            }
+        };
 
         session.SetText("first");
         Assert.True(await engine.WaitForRequestCountAsync(1));
@@ -69,8 +84,16 @@ public class AppViewModelTests
 
         await firstCancelled.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.True(await engine.WaitForRequestCountAsync(2));
-        Assert.DoesNotContain("first", output.ToString());
-        Assert.Equal("second done", output.ToString());
+        await secondCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        string text;
+        lock (outputLock)
+        {
+            text = output.ToString();
+        }
+
+        Assert.DoesNotContain("first", text);
+        Assert.Equal("second done", text);
     }
 
     [Fact]

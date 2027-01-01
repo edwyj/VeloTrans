@@ -118,7 +118,11 @@ public sealed class JobObjectGuard : IDisposable
 
         if (process.HasExited) return; // 已退出：交给内核的正常回收，无需绑定
         if (!NativeMethods.AssignProcessToJobObject(job, process.Handle))
-            throw new Win32Exception(Marshal.GetLastWin32Error(), $"AssignProcessToJobObject 失败 (pid={process.Id})");
+        {
+            int error = Marshal.GetLastWin32Error();
+            if (process.HasExited) return; // 绑定期间恰好退出，与提前退出语义一致
+            throw new Win32Exception(error, $"AssignProcessToJobObject 失败 (pid={process.Id})");
+        }
     }
 
     /// <summary>关闭 JobObject 句柄；KILL_ON_JOB_CLOSE 使内核结束 Job 内全部进程。</summary>
