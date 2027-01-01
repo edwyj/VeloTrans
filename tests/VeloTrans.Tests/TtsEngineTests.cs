@@ -965,24 +965,26 @@ public class Qwen3TtsEngineUnitTests
         Assert.False(Qwen3TtsEngine.ShouldStartCpuStreaming(sr, sr, TimeSpan.FromMilliseconds(500), streamEnded: false));
         Assert.True(Qwen3TtsEngine.ShouldStartCpuStreaming(sr, sr, TimeSpan.FromMilliseconds(500), streamEnded: true));
 
-        // 1.5s buffered, elapsed 1.2s => RTF 0.80 <= 0.95 => stream live
-        Assert.True(Qwen3TtsEngine.ShouldStartCpuStreaming(sr * 3 / 2, sr, TimeSpan.FromMilliseconds(1200), streamEnded: false));
+        // 1.5s buffered, RTF 0.92 / 1.02 (<= 1.05 tolerance) => stream live immediately
+        Assert.True(Qwen3TtsEngine.ShouldStartCpuStreaming(sr * 3 / 2, sr, TimeSpan.FromMilliseconds(1380), streamEnded: false));
+        Assert.True(Qwen3TtsEngine.ShouldStartCpuStreaming(sr * 3 / 2, sr, TimeSpan.FromMilliseconds(1530), streamEnded: false));
 
-        // 1.5s buffered, elapsed 1.8s => RTF 1.20 > 0.95 => keep buffering full segment
+        // RTF 1.20 => target pre-buffer is 1.5 + (1.2 - 1.0) * 10 = 3.5s
         Assert.False(Qwen3TtsEngine.ShouldStartCpuStreaming(sr * 3 / 2, sr, TimeSpan.FromMilliseconds(1800), streamEnded: false));
+        Assert.True(Qwen3TtsEngine.ShouldStartCpuStreaming(sr * 7 / 2, sr, TimeSpan.FromMilliseconds(4200), streamEnded: false));
 
-        // 20s buffered => safety cap forces flush even when RTF > 0.95
-        Assert.True(Qwen3TtsEngine.ShouldStartCpuStreaming(sr * 20, sr, TimeSpan.FromSeconds(30), streamEnded: false));
+        // 5.0s cap => even very slow CPU (RTF 1.80) starts playing at 5.0s
+        Assert.True(Qwen3TtsEngine.ShouldStartCpuStreaming(sr * 5, sr, TimeSpan.FromSeconds(9), streamEnded: false));
     }
 
     [Fact]
-    public void SplitIntoSegments_CpuUsesShorterLimitThanGpu()
+    public void ComputeCpuTargetPrebufferSeconds_ScalesSmoothlyAndCapsAt5Seconds()
     {
-        string paragraph = string.Concat(Enumerable.Repeat("离线翻译让轻薄本也可以安静工作，并且完全保护隐私。", 7));
-        Assert.InRange(paragraph.Length, Qwen3TtsEngine.CpuMaxSegmentChars + 1, Qwen3TtsEngine.GpuMaxSegmentChars);
-
-        Assert.Single(Qwen3TtsEngine.SplitIntoSegments(paragraph, Qwen3TtsEngine.GpuMaxSegmentChars));
-        Assert.True(Qwen3TtsEngine.SplitIntoSegments(paragraph, Qwen3TtsEngine.CpuMaxSegmentChars).Count >= 2);
+        Assert.Equal(1.5, Qwen3TtsEngine.ComputeCpuTargetPrebufferSeconds(0.85), precision: 3);
+        Assert.Equal(1.5, Qwen3TtsEngine.ComputeCpuTargetPrebufferSeconds(1.05), precision: 3);
+        Assert.Equal(3.5, Qwen3TtsEngine.ComputeCpuTargetPrebufferSeconds(1.20), precision: 3);
+        Assert.Equal(5.0, Qwen3TtsEngine.ComputeCpuTargetPrebufferSeconds(1.80), precision: 3);
+        Assert.Equal(1.5, Qwen3TtsEngine.ComputeCpuTargetPrebufferSeconds(double.NaN), precision: 3);
     }
 
     [Fact]

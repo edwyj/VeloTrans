@@ -34,10 +34,10 @@ public sealed class Qwen3TtsEngine : ITtsEngine
     public const string DefaultJapaneseVoice = "ono_anna";
 
     internal const int GpuMaxSegmentChars = 220;
-    internal const int CpuMaxSegmentChars = 90;
-    internal static readonly TimeSpan CpuPrebufferDuration = TimeSpan.FromMilliseconds(1500);
-    internal static readonly TimeSpan CpuForcedFlushDuration = TimeSpan.FromSeconds(20);
-    internal const double CpuRealTimeSafeRtf = 0.95;
+    internal const int CpuMaxSegmentChars = 220;
+    internal static readonly TimeSpan CpuMinPrebufferDuration = TimeSpan.FromMilliseconds(1500);
+    internal static readonly TimeSpan CpuMaxPrebufferDuration = TimeSpan.FromSeconds(5);
+    internal const double CpuImmediateStreamRtf = 1.05;
 
     private const int DefaultMaxSegmentChars = GpuMaxSegmentChars;
     private const int StreamReadBufferBytes = 4096;
@@ -49,7 +49,7 @@ public sealed class Qwen3TtsEngine : ITtsEngine
     private const int AudiblePreRollSamples = OutputSampleRate * 15 / 1000; // 15 ms
     private const long MinGpuFreeVramMb = 1280;
 
-    private static readonly TimeSpan BufferRefillThreshold = TimeSpan.FromSeconds(8);
+    private static readonly TimeSpan BufferRefillThreshold = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan PlaybackBufferDuration = TimeSpan.FromSeconds(120);
     private static readonly TimeSpan SegmentPause = TimeSpan.FromMilliseconds(120);
     private static readonly TimeSpan DefaultIdleCheckInterval = TimeSpan.FromSeconds(5);
@@ -305,10 +305,26 @@ public sealed class Qwen3TtsEngine : ITtsEngine
     }
 
     /// <summary>
-    /// CPU 模式自适应起播判定：
-    /// - 攒满至少 1.5 s（或段已结束）后再评估是否边下边播；
-    /// - 若实测 <c>RTF ≤ 0.95</c>，立即开播（1.5 s 缓冲吸收帧抖动）；
-    /// - 若实测 <c>RTF &gt; 0.95</c>（CPU 追不上实时播放），先攒完当前短段再播，避免中途卡顿（上限 20 s）。
+    /// 根据实测 RTF 平滑计算 CPU 模式的目标起步预缓冲时长（1.5 s ~ 5.0 s）。
+    /// </summary>
+    internal static double ComputeCpuTargetPrebufferSeconds(double observedRtf)
+    {
+        if (!double.IsFinite(observedRtf) || observedRtf <= CpuImmediateStreamRtf)
+        {
+            return CpuMinPrebufferDuration.TotalSeconds;
+        }
+
+        return Math.Clamp(
+            CpuMinPrebufferDuration.TotalSeconds + (observedRtf - 1.0) * 10.0,
+            CpuMinPrebufferDuration.TotalSeconds,
+            CpuMaxPrebufferDuration.TotalSeconds);
+    }
+
+    /// <summary>
+    /// CPU 模式平滑自适应起播判定：
+    /// - 至少攒够 1.5 s（吸收帧抖动），短句结束则立刻开播；
+    /// - 实测 RTF ≤ 1.05 时直接边下边播，避免 1.5 s 采样波动误判触发长静默；
+    /// - 更慢的 CPU 平滑抬升预缓冲（上限 5.0 s），绝不整段扣留 10–20 s 造成中途无声。
     /// </summary>
     internal static bool ShouldStartCpuStreaming(
         int bufferedSamples,
@@ -332,18 +348,14 @@ public sealed class Qwen3TtsEngine : ITtsEngine
         }
 
         double bufferedSeconds = bufferedSamples / (double)sampleRate;
-        if (bufferedSeconds < CpuPrebufferDuration.TotalSeconds)
+        if (bufferedSeconds < CpuMinPrebufferDuration.TotalSeconds)
         {
             return false;
         }
 
-        if (bufferedSeconds >= CpuForcedFlushDuration.TotalSeconds)
-        {
-            return true;
-        }
-
         double observedRtf = streamingElapsed.TotalSeconds / bufferedSeconds;
-        return observedRtf <= CpuRealTimeSafeRtf;
+        double targetSeconds = ComputeCpuTargetPrebufferSeconds(observedRtf);
+        return bufferedSeconds >= targetSeconds;
     }
 
     public Task SpeakAsync(string text, Language language, CancellationToken cancellationToken = default)
@@ -467,8 +479,9 @@ public sealed class Qwen3TtsEngine : ITtsEngine
                     byte[] rawBuf = new byte[StreamReadBufferBytes];
                     float[] sampleBuf = new float[StreamReadBufferBytes / 2 + 1];
                     var preRoll = new Queue<float>(AudiblePreRollSamples + 16);
-                    List<float>? cpuPending = onGpu ? null : new List<float>(OutputSampleRate * 2);
-                    bool segmentStreamingLive = onGpu;
+                    bool segmentStreamingLive = onGpu
+                        || (segIdx > 0 && playback.CurrentBufferedDuration > TimeSpan.FromMilliseconds(500));
+                    List<float>? cpuPending = segmentStreamingLive ? null : new List<float>(OutputSampleRate * 2);
                     Stopwatch? streamClock = null;
                     int carry = -1;
 

@@ -612,6 +612,9 @@ internal sealed class AudioPlaybackSession : IAsyncDisposable
         }
     }
 
+    /// <summary>当前缓冲区中尚未播放的音频时长。</summary>
+    public TimeSpan CurrentBufferedDuration => BufferedDuration();
+
     private TimeSpan BufferedDuration()
     {
         lock (_sync)
