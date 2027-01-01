@@ -98,6 +98,28 @@ public sealed class NvmlDxgiGpuMonitor : IGpuMonitor
     /// <summary>直接调用 DXGI 探测（供单测与 NVML 不可用时兜底）。</summary>
     internal static GpuStatus? TryQueryDxgi(out string error) => DxgiProbe.TryQuery(out error);
 
+    /// <summary>判断专用显存容量是否足以视为独立显卡（>= 2 GB，排除核显 128–512 MB 预留）。</summary>
+    internal static bool IsDiscreteDedicatedVram(ulong dedicatedVideoMemoryBytes)
+        => dedicatedVideoMemoryBytes >= 2UL * 1024 * 1024 * 1024;
+
+    /// <summary>快速探测本机是否存在独立显卡（NVML 可用或 DXGI 存在 ≥ 2 GB 专用显存适配器）。</summary>
+    public static bool HasDiscreteGpu()
+    {
+        try
+        {
+            if (NvmlProbe.TryQuery(out _) is not null)
+            {
+                return true;
+            }
+
+            return DxgiProbe.HasDiscreteAdapter();
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     // ------------------------------------------------------------------ NVML
 
     private static class NvmlProbe
@@ -393,6 +415,70 @@ public sealed class NvmlDxgiGpuMonitor : IGpuMonitor
             {
                 error = ex.Message;
                 return null;
+            }
+            finally
+            {
+                if (factory != 0)
+                {
+                    ReleaseCom(factory);
+                }
+            }
+        }
+
+        public static bool HasDiscreteAdapter()
+        {
+            nint factory = 0;
+            try
+            {
+                Guid iidFactory = IID_IDXGIFactory1;
+                int hr = NativeMethods.CreateDXGIFactory1(ref iidFactory, out factory);
+                if (hr != 0 || factory == 0)
+                {
+                    return false;
+                }
+
+                nint factoryVt = *(nint*)factory;
+                var enumAdapters1 = (delegate* unmanaged[Stdcall]<nint, uint, out nint, int>)(*(nint*)(factoryVt + VtFactoryEnumAdapters1 * sizeof(nint)));
+
+                for (uint i = 0; ; i++)
+                {
+                    int r = enumAdapters1(factory, i, out nint adapter);
+                    if (r != 0 || adapter == 0)
+                    {
+                        break;
+                    }
+
+                    try
+                    {
+                        nint adapterVt = *(nint*)adapter;
+                        var getDesc1 = (delegate* unmanaged[Stdcall]<nint, DXGI_ADAPTER_DESC1*, int>)(*(nint*)(adapterVt + VtAdapter1GetDesc1 * sizeof(nint)));
+                        var desc = new DXGI_ADAPTER_DESC1();
+                        if (getDesc1(adapter, &desc) != 0)
+                        {
+                            continue;
+                        }
+
+                        if ((desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0)
+                        {
+                            continue;
+                        }
+
+                        if (IsDiscreteDedicatedVram(desc.DedicatedVideoMemory))
+                        {
+                            return true;
+                        }
+                    }
+                    finally
+                    {
+                        ReleaseCom(adapter);
+                    }
+                }
+
+                return false;
+            }
+            catch
+            {
+                return false;
             }
             finally
             {

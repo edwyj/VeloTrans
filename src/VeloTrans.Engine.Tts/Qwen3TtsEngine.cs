@@ -68,6 +68,7 @@ public sealed class Qwen3TtsEngine : ITtsEngine
 
     private readonly AppConfig _config;
     private readonly IGpuMonitor _gpuMonitor;
+    private readonly Func<bool> _hasDiscreteGpuProbe;
     private readonly TimeSpan _idleCheckInterval;
     private readonly HttpClient _http;
     private readonly object _gate = new();
@@ -96,10 +97,12 @@ public sealed class Qwen3TtsEngine : ITtsEngine
     public Qwen3TtsEngine(
         AppConfig config,
         TimeSpan? idleCheckInterval = null,
-        IGpuMonitor? gpuMonitor = null)
+        IGpuMonitor? gpuMonitor = null,
+        Func<bool>? hasDiscreteGpuProbe = null)
     {
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _gpuMonitor = gpuMonitor ?? new NvmlDxgiGpuMonitor();
+        _hasDiscreteGpuProbe = hasDiscreteGpuProbe ?? NvmlDxgiGpuMonitor.HasDiscreteGpu;
         _idleCheckInterval = idleCheckInterval ?? DefaultIdleCheckInterval;
         if (_idleCheckInterval <= TimeSpan.Zero)
         {
@@ -173,6 +176,33 @@ public sealed class Qwen3TtsEngine : ITtsEngine
         Language.Japanese => NormalizeVoice(_config.Tts.JapaneseVoice, Language.Japanese),
         _ => NormalizeVoice(_config.Tts.ChineseVoice, Language.Chinese),
     };
+
+    /// <summary>当前设备模式与独显状态是否允许 Qwen3 优先走 GPU 实时流式。</summary>
+    public bool CanPreferGpuNow()
+    {
+        if (_config.Llm.DeviceMode == DeviceMode.CpuOnly)
+        {
+            return false;
+        }
+
+        try
+        {
+            if (!_hasDiscreteGpuProbe())
+            {
+                return false;
+            }
+
+            GpuStatus gpu = _gpuMonitor.GetGpuStatus();
+            long requiredFreeMb = Math.Max(MinGpuFreeVramMb, _config.Llm.YieldVramThresholdMb + 256);
+            return gpu.IsAvailable
+                && gpu.FreeVramMb >= requiredFreeMb
+                && gpu.UtilizationPercent < _config.Llm.MaxGpuUtilPercent;
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     /// <summary>检查 Qwen3-TTS 运行时与模型文件是否均存在。</summary>
     public bool IsAvailable()

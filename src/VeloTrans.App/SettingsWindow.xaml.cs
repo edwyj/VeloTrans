@@ -57,6 +57,7 @@ public partial class SettingsWindow : Window
             ["llm.ServerPath"] = ServerPathError,
             ["llm.ModelPath"] = ModelPathError,
             ["ui.Theme"] = ThemeError,
+            ["tts.Engine"] = TtsError,
             ["tts.ChineseVoice"] = TtsError,
             ["tts.EnglishVoice"] = TtsError,
             ["tts.JapaneseVoice"] = TtsError,
@@ -133,6 +134,8 @@ public partial class SettingsWindow : Window
         _preservedTtsModelDir = draft.TtsModelDir;
         _preservedTtsSpeakerId = draft.TtsSpeakerId;
         _preservedTtsSpeed = draft.TtsSpeed;
+        TtsEngineBox.SelectedIndex = IndexOf(SettingsDraft.TtsEngines, draft.TtsEngine);
+        UpdateQwenVoicePanelState();
         SelectVoice(ChineseVoiceBox, draft.TtsChineseVoice, CoreLanguage.Chinese);
         SelectVoice(EnglishVoiceBox, draft.TtsEnglishVoice, CoreLanguage.English);
         SelectVoice(JapaneseVoiceBox, draft.TtsJapaneseVoice, CoreLanguage.Japanese);
@@ -257,6 +260,7 @@ public partial class SettingsWindow : Window
             StartWithWindows = StartWithWindowsBox.IsChecked == true,
             AlwaysOnTop = AlwaysOnTopBox.IsChecked == true,
             AutoCheckUpdates = AutoCheckUpdatesBox.IsChecked == true,
+            TtsEngine = SelectedTag(TtsEngineBox, SettingsDraft.TtsEngines) ?? "Auto",
             TtsChineseVoice = SelectedVoice(ChineseVoiceBox, CoreLanguage.Chinese),
             TtsEnglishVoice = SelectedVoice(EnglishVoiceBox, CoreLanguage.English),
             TtsJapaneseVoice = SelectedVoice(JapaneseVoiceBox, CoreLanguage.Japanese),
@@ -460,6 +464,24 @@ public partial class SettingsWindow : Window
             _deviceBenchCts = null;
             DeviceBenchButton.IsEnabled = true;
         }
+    }
+
+    private void TtsEngineBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        => UpdateQwenVoicePanelState();
+
+    private void UpdateQwenVoicePanelState()
+    {
+        if (QwenVoicePanel is null || TtsEngineBox is null)
+        {
+            return;
+        }
+
+        bool isLightweight = string.Equals(
+            SelectedTag(TtsEngineBox, SettingsDraft.TtsEngines),
+            "Lightweight",
+            StringComparison.OrdinalIgnoreCase);
+        QwenVoicePanel.IsEnabled = !isLightweight;
+        QwenVoicePanel.Opacity = isLightweight ? 0.55 : 1.0;
     }
 
     private void PopulateVoiceBoxes()

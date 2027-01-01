@@ -99,6 +99,20 @@ public sealed class SupertonicTtsEngine : ITtsEngine
         }
     }
 
+    /// <summary>检查当前配置的 Supertonic 日文模型文件是否完备。</summary>
+    public bool IsAvailable()
+    {
+        try
+        {
+            string resolved = PathResolver.ResolvePath(_modelDirSelector());
+            return RequiredFiles.All(f => File.Exists(Path.Combine(resolved, f)));
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     /// <summary>当前朗读是否进行中。</summary>
     public bool IsSpeaking
     {

@@ -521,6 +521,20 @@
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="126" />
                                 <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="朗读引擎" Style="{StaticResource FieldLabel}" />
+                            <ComboBox x:Name="TtsEngineBox" Grid.Column="1" Style="{StaticResource SettingComboBox}"
+                                      SelectionChanged="TtsEngineBox_SelectionChanged">
+                                <ComboBoxItem Content="自动（独显高清 / 轻薄本纯 CPU）" />
+                                <ComboBoxItem Content="Qwen3-TTS 高清版" />
+                                <ComboBoxItem Content="轻量纯 CPU 版（Kokoro）" />
+                            </ComboBox>
+                        </Grid>
+                        <StackPanel x:Name="QwenVoicePanel">
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="126" />
+                                <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Text="中文音色" Style="{StaticResource FieldLabel}" />
@@ -553,6 +567,7 @@
                                     Width="68" Padding="8,0" Margin="8,0,0,0"
                                     Style="{StaticResource ChipButton}" Click="PreviewJapaneseVoiceButton_Click" />
                         </Grid>
+                        </StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                             <TextBlock Text="朗读音量" Style="{StaticResource FieldLabel}" />
                             <Slider x:Name="TtsVolumeSlider"

@@ -2,9 +2,11 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
 using VeloTrans.App.Runtime;
 using VeloTrans.Core.Configuration;
 using VeloTrans.Core.Paths;
+using VeloTrans.Win32;
 using WpfMessageBox = System.Windows.MessageBox;
 using WpfBrush = System.Windows.Media.Brush;
 
@@ -18,6 +20,7 @@ public partial class ModelManagerWindow : Window
 {
     private readonly AppConfig _config;
     private readonly bool _isFirstRunOnboarding;
+    private readonly bool _initializingTier;
     private CancellationTokenSource? _downloadCts;
     private bool _isDownloading;
     private bool _allReady;
@@ -28,25 +31,61 @@ public partial class ModelManagerWindow : Window
     {
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _isFirstRunOnboarding = isFirstRunOnboarding;
+        _initializingTier = true;
         InitializeComponent();
 
         string runtimeDir = Path.Combine(PathResolver.GetRuntimeBaseDirectory(), "runtime");
         DataDirText.Text = runtimeDir;
         DataDirText.ToolTip = runtimeDir;
 
+        TtsModelTier recommended = RuntimeAssetManager.RecommendTtsTier(_config, NvmlDxgiGpuMonitor.HasDiscreteGpu());
+        TtsTierBox.SelectedIndex = recommended == TtsModelTier.LightweightCpu ? 1 : 0;
+        _initializingTier = false;
+
         Closing += OnWindowClosing;
+        RefreshStatus();
+    }
+
+    private TtsModelTier SelectedTtsTier
+        => TtsTierBox?.SelectedIndex == 1 ? TtsModelTier.LightweightCpu : TtsModelTier.Qwen3Hd;
+
+    private void TtsTierBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_initializingTier || !IsLoaded)
+        {
+            return;
+        }
+
         RefreshStatus();
     }
 
     public void RefreshStatus()
     {
-        IReadOnlyList<ComponentStatus> statuses = RuntimeAssetManager.InspectStatus(_config);
+        TtsModelTier selectedTier = SelectedTtsTier;
+        TtsModelTier otherTier = selectedTier == TtsModelTier.Qwen3Hd
+            ? TtsModelTier.LightweightCpu
+            : TtsModelTier.Qwen3Hd;
+
+        IReadOnlyList<ComponentStatus> statuses = RuntimeAssetManager.InspectStatus(_config, selectedTier);
+        ComponentStatus otherTtsStatus = RuntimeAssetManager.InspectTtsTierStatus(_config, otherTier);
+        bool anyTtsReady = false;
+
         foreach (ComponentStatus status in statuses)
         {
-            ApplyComponentStatus(status);
+            if (status.Kind is RuntimeComponentKind.Tts or RuntimeComponentKind.TtsLight)
+            {
+                anyTtsReady = status.IsReady || otherTtsStatus.IsReady;
+                ApplyTtsStatus(status, otherTtsStatus);
+            }
+            else
+            {
+                ApplyComponentStatus(status);
+            }
         }
 
-        bool anyMissing = statuses.Any(s => !s.IsReady);
+        bool llmReady = statuses.First(s => s.Kind == RuntimeComponentKind.Llm).IsReady;
+        bool ocrReady = statuses.First(s => s.Kind == RuntimeComponentKind.Ocr).IsReady;
+        bool anyMissing = !llmReady || !anyTtsReady || !ocrReady;
         _allReady = !anyMissing;
 
         if (_isFirstRunOnboarding && anyMissing)
@@ -82,6 +121,39 @@ public partial class ModelManagerWindow : Window
             HeaderSubtitle.Text = "所有本地模型均已就绪，均可离线运行。如需修复文件，可点击对应项的「重新下载」。";
             CloseButton.Visibility = Visibility.Visible;
             DownloadAllButton.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void ApplyTtsStatus(ComponentStatus status, ComponentStatus otherTierStatus)
+    {
+        TtsSizeText.Text = status.EstimatedSizeText;
+        TtsDescText.Text = status.Description;
+
+        WpfBrush dotBrush = BrushOf(status.IsReady ? "GpuBrush" : "WarnBrush");
+        WpfBrush badgeBg = BrushOf(status.IsReady ? "SuccessChipBrush" : "ChipBrush");
+        WpfBrush badgeFg = BrushOf(status.IsReady ? "GpuBrush" : "WarnBrush");
+        TtsDot.Fill = dotBrush;
+        TtsBadgeBorder.Background = badgeBg;
+        TtsBadgeText.Foreground = badgeFg;
+        TtsBadgeText.Text = status.IsReady ? "已就绪" : (otherTierStatus.IsReady ? "未下载" : "待下载");
+        TtsActionButton.Content = status.IsReady ? "重新下载" : "下载";
+
+        if (status.IsReady)
+        {
+            TtsStatusText.Text = otherTierStatus.IsReady
+                ? "两档语音包均已就绪（自动模式下独显用高清版、纯 CPU 用轻量版）。"
+                : string.Empty;
+            TtsStatusText.Visibility = otherTierStatus.IsReady ? Visibility.Visible : Visibility.Collapsed;
+        }
+        else if (otherTierStatus.IsReady)
+        {
+            TtsStatusText.Text = "已安装另一档语音包，可直接使用；也可补充下载此档位。";
+            TtsStatusText.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            TtsStatusText.Text = status.MissingSummary;
+            TtsStatusText.Visibility = Visibility.Visible;
         }
     }
 
@@ -140,6 +212,7 @@ public partial class ModelManagerWindow : Window
         LlmActionButton.IsEnabled = !busy;
         TtsActionButton.IsEnabled = !busy;
         OcrActionButton.IsEnabled = !busy;
+        TtsTierBox.IsEnabled = !busy;
         MirrorBox.IsEnabled = !busy;
         DownloadAllButton.IsEnabled = !busy;
         CancelDownloadButton.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
@@ -210,10 +283,28 @@ public partial class ModelManagerWindow : Window
             return;
         }
 
-        List<RuntimeComponentKind> missing = RuntimeAssetManager.InspectStatus(_config)
-            .Where(s => !s.IsReady)
-            .Select(s => s.Kind)
-            .ToList();
+        TtsModelTier selectedTier = SelectedTtsTier;
+        TtsModelTier otherTier = selectedTier == TtsModelTier.Qwen3Hd
+            ? TtsModelTier.LightweightCpu
+            : TtsModelTier.Qwen3Hd;
+        bool otherTtsReady = RuntimeAssetManager.InspectTtsTierStatus(_config, otherTier).IsReady;
+
+        List<RuntimeComponentKind> missing = [];
+        foreach (ComponentStatus status in RuntimeAssetManager.InspectStatus(_config, selectedTier))
+        {
+            if (status.Kind is RuntimeComponentKind.Tts or RuntimeComponentKind.TtsLight)
+            {
+                if (!status.IsReady && !otherTtsReady)
+                {
+                    missing.Add(status.Kind);
+                }
+            }
+            else if (!status.IsReady)
+            {
+                missing.Add(status.Kind);
+            }
+        }
+
         await RunDownloadAsync(missing);
     }
 
@@ -221,7 +312,7 @@ public partial class ModelManagerWindow : Window
         => await RunDownloadAsync([RuntimeComponentKind.Llm]);
 
     private async void TtsActionButton_Click(object sender, RoutedEventArgs e)
-        => await RunDownloadAsync([RuntimeComponentKind.Tts]);
+        => await RunDownloadAsync([SelectedTtsTier == TtsModelTier.LightweightCpu ? RuntimeComponentKind.TtsLight : RuntimeComponentKind.Tts]);
 
     private async void OcrActionButton_Click(object sender, RoutedEventArgs e)
         => await RunDownloadAsync([RuntimeComponentKind.Ocr]);
