@@ -958,6 +958,23 @@ public class Qwen3TtsEngineUnitTests
     }
 
     [Fact]
+    public void SplitForCpuPlayback_SplitsLongFirstSentenceAndPreservesSubsequentSentences()
+    {
+        Assert.Empty(Qwen3TtsEngine.SplitForCpuPlayback(string.Empty));
+        Assert.Empty(Qwen3TtsEngine.SplitForCpuPlayback("   \r\n  "));
+        Assert.Equal(["你好，世界。"], Qwen3TtsEngine.SplitForCpuPlayback("你好，世界。"));
+
+        const string longParagraph =
+            "原因很直接：此时 queueBack 指向的那个节点，刚才已经被 delete queueFront 释放过了。"
+            + "如果再写一次 delete queueBack，就会触发 double free，程序会直接崩溃或出现未定义行为。"
+            + "此外，如果尾指针没有同步置空，后续操作就会读写悬空指针。";
+
+        IReadOnlyList<string> segments = Qwen3TtsEngine.SplitForCpuPlayback(longParagraph);
+        Assert.True(segments.Count >= 4, $"Expected >= 4 segments, got {segments.Count}");
+        Assert.All(segments, s => Assert.True(s.Length <= SentenceSplitter.MaxSentenceLength));
+    }
+
+    [Fact]
     public void BuildStreamChunkPcmBytes_NoPerChunkFadeOutOnMiddleChunksAndSoftLimits()
     {
         float[] input = Enumerable.Repeat(1.5f, 100).ToArray();

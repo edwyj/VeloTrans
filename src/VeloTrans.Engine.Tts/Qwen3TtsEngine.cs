@@ -32,7 +32,9 @@ public sealed class Qwen3TtsEngine : ITtsEngine
     public const string DefaultEnglishVoice = "aiden";
     public const string DefaultJapaneseVoice = "ono_anna";
 
-    private const int DefaultMaxSegmentChars = 220;
+    internal const int GpuMaxSegmentChars = 220;
+
+    private const int DefaultMaxSegmentChars = GpuMaxSegmentChars;
     private const int StreamReadBufferBytes = 4096;
     private const int HealthPollIntervalMs = 50;
     private const int StartupTimeoutSeconds = 30;
@@ -42,7 +44,7 @@ public sealed class Qwen3TtsEngine : ITtsEngine
     private const int AudiblePreRollSamples = OutputSampleRate * 15 / 1000; // 15 ms
     private const long MinGpuFreeVramMb = 1280;
 
-    private static readonly TimeSpan BufferRefillThreshold = TimeSpan.FromSeconds(8);
+    private static readonly TimeSpan BufferRefillThreshold = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan PlaybackBufferDuration = TimeSpan.FromSeconds(120);
     private static readonly TimeSpan SegmentPause = TimeSpan.FromMilliseconds(120);
     private static readonly TimeSpan DefaultIdleCheckInterval = TimeSpan.FromSeconds(5);
@@ -297,6 +299,21 @@ public sealed class Qwen3TtsEngine : ITtsEngine
         return segments;
     }
 
+    /// <summary>
+    /// CPU 模式切句：按 <see cref="SentenceSplitter.SplitForStreaming"/> 对首句长句在首个合理子句处切一刀以缩短首声等待，
+    /// 后续保持短整句（每句独立重置 KV-Cache 并完整合成后整块播放，杜绝句内卡顿）。
+    /// </summary>
+    internal static IReadOnlyList<string> SplitForCpuPlayback(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return [];
+        }
+
+        string cleaned = StripControlChars(text).Trim();
+        return cleaned.Length == 0 ? [] : SentenceSplitter.SplitForStreaming(cleaned);
+    }
+
     public Task SpeakAsync(string text, Language language, CancellationToken cancellationToken = default)
         => SpeakWithVoiceAsync(text, language, voiceOverride: null, cancellationToken);
 
@@ -309,14 +326,14 @@ public sealed class Qwen3TtsEngine : ITtsEngine
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        Language resolved = MultilingualTtsEngine.ResolveUtteranceLanguage(text, language);
-        IReadOnlyList<string> segments = SplitIntoSegments(text);
-        if (segments.Count == 0)
+        string cleaned = StripControlChars(text ?? string.Empty).Trim();
+        if (cleaned.Length == 0)
         {
             await StopAsync(cancellationToken).ConfigureAwait(false);
             return;
         }
 
+        Language resolved = MultilingualTtsEngine.ResolveUtteranceLanguage(cleaned, language);
         string voice = string.IsNullOrWhiteSpace(voiceOverride)
             ? GetConfiguredVoice(resolved)
             : NormalizeVoice(voiceOverride, resolved);
@@ -378,6 +395,11 @@ public sealed class Qwen3TtsEngine : ITtsEngine
                 Uri baseUri = await EnsureServerRunningAsync(ct).ConfigureAwait(false);
                 Touch();
 
+                bool onGpu = IsRunningOnGpu;
+                IReadOnlyList<string> segments = onGpu
+                    ? SplitIntoSegments(cleaned, GpuMaxSegmentChars)
+                    : SplitForCpuPlayback(cleaned);
+
                 bool sentFirstAudible = false;
                 for (int segIdx = 0; segIdx < segments.Count; segIdx++)
                 {
@@ -413,9 +435,42 @@ public sealed class Qwen3TtsEngine : ITtsEngine
                     await using Stream stream = await resp.Content.ReadAsStreamAsync(segCt).ConfigureAwait(false);
                     byte[] rawBuf = new byte[StreamReadBufferBytes];
                     float[] sampleBuf = new float[StreamReadBufferBytes / 2 + 1];
-                    var preRoll = new Queue<float>(AudiblePreRollSamples + 16);
                     int carry = -1;
 
+                    if (!onGpu)
+                    {
+                        // CPU 持续推理 RTF > 1.0，改为整句收完再整块播放：句内零卡顿，且每句重置 KV-Cache。
+                        var sentenceSamples = new List<float>(OutputSampleRate * 4);
+                        while (true)
+                        {
+                            int read = await stream.ReadAsync(rawBuf, segCt).ConfigureAwait(false);
+                            if (read <= 0)
+                            {
+                                break;
+                            }
+
+                            Touch();
+                            int sampleCount = DecodePcm16Le(rawBuf.AsSpan(0, read), ref carry, sampleBuf);
+                            for (int s = 0; s < sampleCount; s++)
+                            {
+                                sentenceSamples.Add(sampleBuf[s]);
+                            }
+                        }
+
+                        if (sentenceSamples.Count > 0)
+                        {
+                            TimeSpan pause = segIdx < segments.Count - 1
+                                ? SentenceSplitter.RecommendedPauseAfter(segment)
+                                : TimeSpan.Zero;
+                            playback.Add(new TtsAudioClip([.. sentenceSamples], OutputSampleRate), pause);
+                            sentFirstAudible = true;
+                        }
+
+                        continue;
+                    }
+
+                    // GPU 路径：维持 0 ms 预缓冲真流式开播（~80 ms）。
+                    var preRoll = new Queue<float>(AudiblePreRollSamples + 16);
                     while (true)
                     {
                         int read = await stream.ReadAsync(rawBuf, segCt).ConfigureAwait(false);
