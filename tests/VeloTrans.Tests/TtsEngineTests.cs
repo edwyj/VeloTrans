@@ -193,7 +193,11 @@ public class SupertonicTtsEngineTests
     }
 }
 
+[CollectionDefinition("TtsIntegration", DisableParallelization = true)]
+public sealed class TtsIntegrationCollection;
+
 [Trait("Category", "Integration")]
+[Collection("TtsIntegration")]
 public class MultilingualTtsEngineTests
 {
     private static string? FindModelDir(string relativeSubPath, string markerFile)
@@ -223,6 +227,7 @@ public class MultilingualTtsEngineTests
 
         AppConfig config = AppConfig.CreateDefault();
         config.Tts.Engine = MultilingualTtsEngine.AutoEngine;
+        config.Tts.QwenServerPath = Path.Combine(Path.GetTempPath(), $"missing-speech-{Guid.NewGuid():N}.exe");
         config.Tts.ModelDir = kokoroDir!;
         config.Tts.JapaneseModelDir = supertonicDir!;
         config.Tts.SpeakerId = 0;
@@ -848,6 +853,7 @@ public class TtsLanguageResolutionTests
 }
 
 [Trait("Category", "Integration")]
+[Collection("TtsIntegration")]
 public class KokoroChineseNormalizationIntegrationTests
 {
     private static string? FindModelDir(string relativeSubPath, string markerFile)
@@ -877,6 +883,7 @@ public class KokoroChineseNormalizationIntegrationTests
 
         AppConfig config = AppConfig.CreateDefault();
         config.Tts.Engine = MultilingualTtsEngine.AutoEngine;
+        config.Tts.QwenServerPath = Path.Combine(Path.GetTempPath(), $"missing-speech-{Guid.NewGuid():N}.exe");
         config.Tts.ModelDir = kokoroDir!;
         config.Tts.JapaneseModelDir = supertonicDir!;
         config.Tts.SpeakerId = 0;
@@ -889,5 +896,228 @@ public class KokoroChineseNormalizationIntegrationTests
         Assert.Equal(24000, clip.SampleRate);
         Assert.True(clip.Samples.Length > 24000 * 4, $"Clip too short: {clip.Samples.Length} samples");
         Assert.True(clip.Samples.Max(Math.Abs) > 0.05f);
+    }
+}
+
+public class Qwen3TtsEngineUnitTests
+{
+    [Fact]
+    public void ParseDiscreteVulkanDevice_PicksGpuAndSkipsIgpuAndCpu()
+    {
+        const string output = """
+            Vulkan0    gpu   NVIDIA GeForce RTX 5060 Laptop GPU, 8.3 GB, 7.5 GB free
+            Vulkan1    igpu  Intel(R) RaptorLake-S Mobile Graphics Controller, 17.0 GB, 16.2 GB free
+            CPU        cpu   Intel(R) Core(TM) i7-14650HX, 33.9 GB, 16.5 GB free
+            """;
+        Assert.Equal("Vulkan0", Qwen3TtsEngine.ParseDiscreteVulkanDevice(output));
+
+        const string igpuOnly = """
+            Vulkan0    igpu  Intel(R) Graphics, 16.0 GB, 14.0 GB free
+            CPU        cpu   Intel Core, 32.0 GB, 20.0 GB free
+            """;
+        Assert.Null(Qwen3TtsEngine.ParseDiscreteVulkanDevice(igpuOnly));
+        Assert.Null(Qwen3TtsEngine.ParseDiscreteVulkanDevice(string.Empty));
+    }
+
+    [Fact]
+    public void NormalizeVoice_ReturnsDefaultsAndLowercasesValidIds()
+    {
+        Assert.Equal("serena", Qwen3TtsEngine.GetDefaultVoice(Language.Chinese));
+        Assert.Equal("aiden", Qwen3TtsEngine.GetDefaultVoice(Language.English));
+        Assert.Equal("ono_anna", Qwen3TtsEngine.GetDefaultVoice(Language.Japanese));
+
+        Assert.Equal("vivian", Qwen3TtsEngine.NormalizeVoice(" VIVIAN ", Language.Chinese));
+        Assert.Equal("aiden", Qwen3TtsEngine.NormalizeVoice("unknown", Language.English));
+        Assert.Equal("ono_anna", Qwen3TtsEngine.NormalizeVoice("", Language.Japanese));
+    }
+
+    [Fact]
+    public void BuildRequestJson_ContainsExpectedFieldsAndOmitsModelAndSpeed()
+    {
+        string json = Qwen3TtsEngine.BuildRequestJson("你好，世界", Language.Chinese, "serena");
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        Assert.Equal("你好，世界", root.GetProperty("input").GetString());
+        Assert.Equal("serena", root.GetProperty("voice").GetString());
+        Assert.Equal("zh", root.GetProperty("language").GetString());
+        Assert.Equal("pcm", root.GetProperty("response_format").GetString());
+        Assert.Equal("audio", root.GetProperty("stream_format").GetString());
+        Assert.False(root.TryGetProperty("model", out _));
+        Assert.False(root.TryGetProperty("speed", out _));
+    }
+
+    [Fact]
+    public void SplitIntoSegments_KeepsShortWholeAndSplitsLongOnSentences()
+    {
+        Assert.Equal(["你好，世界。"], Qwen3TtsEngine.SplitIntoSegments("你好，世界。"));
+
+        string longText = string.Concat(Enumerable.Repeat("这是一个用于测试长文本分段逻辑的完整句子。", 15));
+        IReadOnlyList<string> segments = Qwen3TtsEngine.SplitIntoSegments(longText, maxChars: 120);
+        Assert.True(segments.Count >= 2);
+        Assert.All(segments, s => Assert.True(s.Length <= 120));
+    }
+
+    [Fact]
+    public void BuildStreamChunkPcmBytes_NoPerChunkFadeOutOnMiddleChunksAndSoftLimits()
+    {
+        float[] input = Enumerable.Repeat(1.5f, 100).ToArray();
+        byte[] mid = AudioPlaybackSession.BuildStreamChunkPcmBytes(input, leadingSilenceSamples: 0, fadeInSamples: 0, fadeOutSamples: 0);
+        ReadOnlySpan<float> midSamples = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(mid);
+        Assert.Equal(100, midSamples.Length);
+        Assert.True(midSamples[0] < 1.0f && midSamples[0] > 0.9f);
+        Assert.Equal(midSamples[0], midSamples[^1]);
+
+        byte[] first = AudioPlaybackSession.BuildStreamChunkPcmBytes(input, leadingSilenceSamples: 10, fadeInSamples: 20, fadeOutSamples: 0);
+        ReadOnlySpan<float> firstSamples = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(first);
+        Assert.Equal(110, firstSamples.Length);
+        Assert.Equal(0f, firstSamples[9]);
+        Assert.Equal(0f, firstSamples[10]); // fade-in starts at 0
+        Assert.True(firstSamples[^1] > 0.9f); // no fade-out
+    }
+
+    [Fact]
+    public async Task MultilingualTtsEngine_PrefersQwen3WhenAvailable_FallsBackWhenMissing()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), $"velotrans-qwen-route-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string fakeExe = Path.Combine(dir, "speech.exe");
+            string fakeModel = Path.Combine(dir, "model.gguf");
+            File.WriteAllText(fakeExe, "exe");
+            File.WriteAllText(fakeModel, "gguf");
+
+            AppConfig config = AppConfig.CreateDefault();
+            config.Tts.Engine = MultilingualTtsEngine.AutoEngine;
+            config.Tts.QwenServerPath = fakeExe;
+            config.Tts.QwenModelPath = fakeModel;
+
+            await using var engine = new MultilingualTtsEngine(config, TimeSpan.FromSeconds(5));
+            Assert.IsType<Qwen3TtsEngine>(engine.SelectEngine("你好", Language.Chinese));
+            Assert.IsType<Qwen3TtsEngine>(engine.SelectEngine("Hello", Language.English));
+            Assert.IsType<Qwen3TtsEngine>(engine.SelectEngine("こんにちは", Language.Japanese));
+
+            // Remove model → falls back to Kokoro/Matcha/Supertonic
+            File.Delete(fakeModel);
+            Assert.IsType<SupertonicTtsEngine>(engine.SelectEngine("こんにちは", Language.Japanese));
+            Assert.IsNotType<Qwen3TtsEngine>(engine.SelectEngine("你好", Language.Chinese));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+}
+
+[Trait("Category", "Integration")]
+[Collection("TtsIntegration")]
+public class Qwen3TtsEngineIntegrationTests
+{
+    private static (string Exe, string Model)? FindQwen3Assets()
+    {
+        DirectoryInfo? dir = new(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            string exe = Path.Combine(dir.FullName, "runtime", "speech", "speech.exe");
+            string model = Path.Combine(dir.FullName, "runtime", "models", "tts", "qwen3-tts", "Qwen3-TTS-12Hz-0.6B-CustomVoice-Q5_K.gguf");
+            if (File.Exists(exe) && File.Exists(model))
+            {
+                return (exe, model);
+            }
+
+            dir = dir.Parent;
+        }
+
+        return null;
+    }
+
+    [Fact]
+    public async Task Qwen3TtsEngine_SynthesizesChineseEnglishJapanese_AndReleasesCleanly()
+    {
+        (string Exe, string Model)? assets = FindQwen3Assets();
+        Assert.NotNull(assets);
+
+        AppConfig config = AppConfig.CreateDefault();
+        config.Tts.QwenServerPath = assets!.Value.Exe;
+        config.Tts.QwenModelPath = assets.Value.Model;
+        config.Tts.ChineseVoice = "serena";
+        config.Tts.EnglishVoice = "aiden";
+        config.Tts.JapaneseVoice = "ono_anna";
+        config.Tts.IdleTimeoutSeconds = 300;
+
+        var engine = new Qwen3TtsEngine(config, TimeSpan.FromSeconds(1));
+        Assert.False(engine.IsLoaded);
+
+        try
+        {
+            TtsAudioClip zh = await engine.SynthesizeToSamplesAsync(
+                "第 1 点：支持 RTX 5060，版本 v0.1.0，提升 50%。",
+                Language.Chinese);
+            Assert.Equal(24000, zh.SampleRate);
+            Assert.True(zh.Samples.Length > 24000 / 2, $"ZH clip too short: {zh.Samples.Length}");
+            Assert.True(zh.Samples.Max(Math.Abs) > 0.05f);
+            Assert.True(engine.IsLoaded);
+
+            TtsAudioClip en = await engine.SynthesizeToSamplesAsync(
+                "Hello from VeloTrans offline voice.",
+                Language.English);
+            Assert.Equal(24000, en.SampleRate);
+            Assert.True(en.Samples.Length > 24000 / 2, $"EN clip too short: {en.Samples.Length}");
+            Assert.True(en.Samples.Max(Math.Abs) > 0.05f);
+
+            TtsAudioClip ja = await engine.SynthesizeToSamplesAsync(
+                "こんにちは、VeloTransのオフライン音声です。",
+                Language.Japanese);
+            Assert.Equal(24000, ja.SampleRate);
+            Assert.True(ja.Samples.Length > 24000 / 2, $"JA clip too short: {ja.Samples.Length}");
+            Assert.True(ja.Samples.Max(Math.Abs) > 0.05f);
+
+            await engine.ReleaseAsync();
+            Assert.False(engine.IsLoaded);
+        }
+        finally
+        {
+            await engine.DisposeAsync();
+        }
+
+        await Task.Delay(300);
+        Assert.Empty(System.Diagnostics.Process.GetProcessesByName("speech"));
+    }
+
+    [Fact]
+    public async Task MultilingualTtsEngine_AutoPrefersQwen3_SkipsStartupWarmup_AndReleasesCleanly()
+    {
+        (string Exe, string Model)? assets = FindQwen3Assets();
+        Assert.NotNull(assets);
+
+        AppConfig config = AppConfig.CreateDefault();
+        config.Tts.Engine = MultilingualTtsEngine.AutoEngine;
+        config.Tts.QwenServerPath = assets!.Value.Exe;
+        config.Tts.QwenModelPath = assets.Value.Model;
+        config.Tts.IdleTimeoutSeconds = 300;
+
+        var engine = new MultilingualTtsEngine(config, TimeSpan.FromSeconds(1));
+        try
+        {
+            await engine.WarmupAsync();
+            Assert.False(engine.IsQwen3Loaded);
+            Assert.False(engine.IsKokoroLoaded);
+
+            TtsAudioClip clip = await engine.SynthesizeToSamplesAsync("你好，欢迎使用 VeloTrans。", Language.Auto);
+            Assert.Equal(24000, clip.SampleRate);
+            Assert.True(clip.Samples.Length > 24000 / 2, $"Clip too short: {clip.Samples.Length}");
+            Assert.True(clip.Samples.Max(Math.Abs) > 0.05f);
+            Assert.True(engine.IsQwen3Loaded);
+
+            await engine.ReleaseAsync();
+            Assert.False(engine.IsQwen3Loaded);
+        }
+        finally
+        {
+            await engine.DisposeAsync();
+        }
+
+        await Task.Delay(300);
+        Assert.Empty(System.Diagnostics.Process.GetProcessesByName("speech"));
     }
 }

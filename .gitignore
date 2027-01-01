@@ -13,6 +13,8 @@ TestResults/
 # Large binaries and models (managed via runtime/README.md and fetch scripts)
 runtime/llama/*
 !runtime/llama/.gitkeep
+runtime/speech/*
+!runtime/speech/.gitkeep
 runtime/models/*
 !runtime/models/.gitkeep
 dist/

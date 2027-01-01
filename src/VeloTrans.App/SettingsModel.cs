@@ -1,6 +1,7 @@
 using System.Globalization;
 using VeloTrans.Core;
 using VeloTrans.Core.Configuration;
+using VeloTrans.Engine.Tts;
 
 namespace VeloTrans.App;
 
@@ -103,6 +104,9 @@ public sealed class SettingsDraft
     public bool AlwaysOnTop { get; set; }
     public bool AutoCheckUpdates { get; set; }
 
+    public string TtsChineseVoice { get; set; } = Qwen3TtsEngine.DefaultChineseVoice;
+    public string TtsEnglishVoice { get; set; } = Qwen3TtsEngine.DefaultEnglishVoice;
+    public string TtsJapaneseVoice { get; set; } = Qwen3TtsEngine.DefaultJapaneseVoice;
     public string TtsModelDir { get; set; } = string.Empty;
     public int TtsSpeakerId { get; set; }
     public double TtsSpeed { get; set; } = 1.0;
@@ -130,6 +134,9 @@ public sealed class SettingsDraft
             StartWithWindows = StartupManager.IsEnabled(),
             AlwaysOnTop = config.Ui.AlwaysOnTop,
             AutoCheckUpdates = config.Ui.AutoCheckUpdates,
+            TtsChineseVoice = Qwen3TtsEngine.NormalizeVoice(config.Tts.ChineseVoice, Language.Chinese),
+            TtsEnglishVoice = Qwen3TtsEngine.NormalizeVoice(config.Tts.EnglishVoice, Language.English),
+            TtsJapaneseVoice = Qwen3TtsEngine.NormalizeVoice(config.Tts.JapaneseVoice, Language.Japanese),
             TtsModelDir = config.Tts.ModelDir,
             TtsSpeakerId = config.Tts.SpeakerId,
             TtsSpeed = config.Tts.Speed,
@@ -186,6 +193,21 @@ public sealed class SettingsDraft
             errors.Add(new SettingsError("ui.Theme", "主题必须是 System / Light / Dark 之一"));
         }
 
+        if (!Qwen3TtsEngine.SupportedVoiceIds.Contains(TtsChineseVoice?.Trim() ?? string.Empty))
+        {
+            errors.Add(new SettingsError("tts.ChineseVoice", "中文音色无效"));
+        }
+
+        if (!Qwen3TtsEngine.SupportedVoiceIds.Contains(TtsEnglishVoice?.Trim() ?? string.Empty))
+        {
+            errors.Add(new SettingsError("tts.EnglishVoice", "英文音色无效"));
+        }
+
+        if (!Qwen3TtsEngine.SupportedVoiceIds.Contains(TtsJapaneseVoice?.Trim() ?? string.Empty))
+        {
+            errors.Add(new SettingsError("tts.JapaneseVoice", "日文音色无效"));
+        }
+
         if (string.IsNullOrWhiteSpace(TtsModelDir))
         {
             errors.Add(new SettingsError("tts.ModelDir", "TTS 模型目录不能为空"));
@@ -240,6 +262,9 @@ public sealed class SettingsDraft
         config.Ui.AlwaysOnTop = AlwaysOnTop;
         config.Ui.AutoCheckUpdates = AutoCheckUpdates;
 
+        config.Tts.ChineseVoice = Qwen3TtsEngine.NormalizeVoice(TtsChineseVoice, Language.Chinese);
+        config.Tts.EnglishVoice = Qwen3TtsEngine.NormalizeVoice(TtsEnglishVoice, Language.English);
+        config.Tts.JapaneseVoice = Qwen3TtsEngine.NormalizeVoice(TtsJapaneseVoice, Language.Japanese);
         config.Tts.ModelDir = TtsModelDir.Trim();
         config.Tts.SpeakerId = TtsSpeakerId;
         config.Tts.Speed = TtsSpeed;

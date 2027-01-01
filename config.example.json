@@ -22,6 +22,11 @@
   },
   "tts": {
     "engine": "Auto",
+    "qwenServerPath": "runtime/speech/speech.exe",
+    "qwenModelPath": "runtime/models/tts/qwen3-tts/Qwen3-TTS-12Hz-0.6B-CustomVoice-Q5_K.gguf",
+    "chineseVoice": "serena",
+    "englishVoice": "aiden",
+    "japaneseVoice": "ono_anna",
     "modelDir": "runtime/models/tts/kokoro-multi-lang-v1_1",
     "japaneseModelDir": "runtime/models/tts/supertonic-3-tts-int8",
     "speakerId": 0,

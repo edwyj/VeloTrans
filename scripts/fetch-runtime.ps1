@@ -2,7 +2,7 @@
 .SYNOPSIS
     下载 VeloTrans 所需的开源离线运行时与模型：
     - LLM: llama.cpp (Vulkan win-x64) + Hy-MT3-1.8B-Q4_K_M.gguf
-    - TTS: Kokoro v1.1 FP32 (中/英) + Supertonic 3 int8 (日文)
+    - TTS: speech.cpp v0.21.0 (Vulkan win-x64) + Qwen3-TTS-12Hz-0.6B-CustomVoice-Q5_K.gguf (中/英/日，24 kHz 流式，9 音色)
     - OCR: PP-OCRv6 多语言
 .PARAMETER Only
     all | llm | tts | ocr（默认 all）。
@@ -147,67 +147,56 @@ if ($Only -in @("all", "llm")) {
 }
 
 if ($Only -in @("all", "tts")) {
-    # 1. Kokoro v1.1 FP32（24 kHz 高自然度中/英多音色，x86 CPU 8 线程 RTF ≈ 0.34~0.39，无 int8 量化底噪）
-    $kokoroTargetDir = Join-Path $ModelsRoot "tts\kokoro-multi-lang-v1_1"
-    $kokoroArchive = Join-Path $ModelsRoot "tts\kokoro-multi-lang-v1_1.tar.bz2"
-    $kokoroUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_1.tar.bz2"
-    $kokoroMarker = Join-Path $kokoroTargetDir "model.onnx"
+    # 1. speech.cpp v0.21.0 (Vulkan win-x64)
+    $speechDir = Join-Path $RuntimeRoot "speech"
+    $speechExe = Join-Path $speechDir "speech.exe"
+    $speechZipUrl = "https://github.com/nyosegawa/speech.cpp/releases/download/v0.21.0/speech-0.21.0-windows-x64-vulkan.zip"
 
-    if (-not (Test-Path $kokoroMarker) -or $Force) {
-        Download-FileFromCandidates -Urls (Get-GitHubAssetUrls $kokoroUrl) -DestPath $kokoroArchive
-        New-Item -ItemType Directory -Force -Path $kokoroTargetDir | Out-Null
-        $tempExtract = Join-Path $ModelsRoot "tts\_extract_kokoro_tmp"
-        if (Test-Path $tempExtract) { Remove-Item $tempExtract -Recurse -Force }
-        New-Item -ItemType Directory -Force -Path $tempExtract | Out-Null
+    if (-not (Test-Path $speechExe) -or $Force) {
+        $speechZipName = Split-Path -Leaf ([System.Uri]$speechZipUrl).LocalPath
+        $speechZipPath = Join-Path $RuntimeRoot $speechZipName
+        Download-FileFromCandidates -Urls (Get-GitHubAssetUrls $speechZipUrl) -DestPath $speechZipPath
 
-        Write-Host "[Extract] $kokoroArchive"
-        & tar.exe -xjf $kokoroArchive -C $tempExtract
-        if ($LASTEXITCODE -ne 0) { throw "tar.exe extraction failed ($LASTEXITCODE)" }
+        $tmpExtract = Join-Path $RuntimeRoot "_extract_speech_tmp"
+        if (Test-Path $tmpExtract) { Remove-Item $tmpExtract -Recurse -Force }
+        New-Item -ItemType Directory -Force -Path $tmpExtract | Out-Null
 
-        $inner = Get-ChildItem $tempExtract -Directory | Select-Object -First 1
-        $sourceRoot = if ($inner) { $inner.FullName } else { $tempExtract }
-        Get-ChildItem $sourceRoot -Force | ForEach-Object {
-            Copy-Item $_.FullName -Destination $kokoroTargetDir -Recurse -Force
+        Write-Host "[Extract] $speechZipPath"
+        Expand-Archive -Path $speechZipPath -DestinationPath $tmpExtract -Force
+
+        New-Item -ItemType Directory -Force -Path $speechDir | Out-Null
+        $binDir = Get-ChildItem $tmpExtract -Recurse -Filter "speech.exe" | Select-Object -First 1 | ForEach-Object { $_.Directory.FullName }
+        if (-not $binDir) {
+            throw "speech.exe not found inside extracted archive $speechZipPath"
         }
-        Remove-Item $tempExtract -Recurse -Force
-        Remove-Item $kokoroArchive -Force -ErrorAction SilentlyContinue
+
+        Copy-Item (Join-Path $binDir "speech.exe") -Destination $speechDir -Force
+        Get-ChildItem $binDir -Filter "*.dll" | ForEach-Object {
+            Copy-Item $_.FullName -Destination $speechDir -Force
+        }
+
+        Remove-Item $tmpExtract -Recurse -Force
+        Remove-Item $speechZipPath -Force -ErrorAction SilentlyContinue
     } else {
-        Write-Host "[Skip] Kokoro FP32 TTS already extracted at $kokoroTargetDir"
+        Write-Host "[Skip] speech.exe already exists at $speechExe"
     }
 
-    Write-Host "--- Kokoro FP32 TTS Files ---"
-    Get-ChildItem $kokoroTargetDir -File | Select-Object Name, Length | Format-Table -AutoSize
+    Write-Host "--- speech.cpp Runtime Files ---"
+    Get-ChildItem $speechDir -File | Select-Object Name, Length | Format-Table -AutoSize
 
-    # 2. Supertonic 3 int8（日文专用，因 Supertonic 3 不含中文）
-    $ttsTargetDir = Join-Path $ModelsRoot "tts\supertonic-3-tts-int8"
-    $ttsArchive = Join-Path $ModelsRoot "tts\sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2"
-    $ttsUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2"
-
-    $marker = Join-Path $ttsTargetDir "tts.json"
-    if (-not (Test-Path $marker) -or $Force) {
-        Download-FileFromCandidates -Urls (Get-GitHubAssetUrls $ttsUrl) -DestPath $ttsArchive
-        New-Item -ItemType Directory -Force -Path $ttsTargetDir | Out-Null
-        $tempExtract = Join-Path $ModelsRoot "tts\_extract_tmp"
-        if (Test-Path $tempExtract) { Remove-Item $tempExtract -Recurse -Force }
-        New-Item -ItemType Directory -Force -Path $tempExtract | Out-Null
-
-        Write-Host "[Extract] $ttsArchive"
-        & tar.exe -xjf $ttsArchive -C $tempExtract
-        if ($LASTEXITCODE -ne 0) { throw "tar.exe extraction failed ($LASTEXITCODE)" }
-
-        $inner = Get-ChildItem $tempExtract -Directory | Select-Object -First 1
-        $sourceRoot = if ($inner) { $inner.FullName } else { $tempExtract }
-        Get-ChildItem $sourceRoot -Force | ForEach-Object {
-            Copy-Item $_.FullName -Destination $ttsTargetDir -Recurse -Force
-        }
-        Remove-Item $tempExtract -Recurse -Force
-        Remove-Item $ttsArchive -Force -ErrorAction SilentlyContinue
+    # 2. Qwen3-TTS-12Hz-0.6B-CustomVoice-Q5_K.gguf (多源自动故障转移)
+    $ttsModelPath = Join-Path $ModelsRoot "tts\qwen3-tts\Qwen3-TTS-12Hz-0.6B-CustomVoice-Q5_K.gguf"
+    $qwenHfUrl = "https://huggingface.co/sakasegawa/Qwen3-TTS-12Hz-0.6B-CustomVoice-GGUF/resolve/main/Qwen3-TTS-12Hz-0.6B-CustomVoice-Q5_K.gguf"
+    $qwenHfMirrorUrl = "https://hf-mirror.com/sakasegawa/Qwen3-TTS-12Hz-0.6B-CustomVoice-GGUF/resolve/main/Qwen3-TTS-12Hz-0.6B-CustomVoice-Q5_K.gguf"
+    $qwenCandidates = if ($Mirror -eq "modelscope") {
+        @($qwenHfMirrorUrl, $qwenHfUrl)
     } else {
-        Write-Host "[Skip] Supertonic 3 TTS already extracted at $ttsTargetDir"
+        @($qwenHfUrl, $qwenHfMirrorUrl)
     }
+    Download-FileFromCandidates -Urls $qwenCandidates -DestPath $ttsModelPath
 
-    Write-Host "--- Supertonic 3 TTS Files ---"
-    Get-ChildItem $ttsTargetDir -File | Select-Object Name, Length | Format-Table -AutoSize
+    Write-Host "--- Qwen3-TTS Model File ---"
+    Get-Item $ttsModelPath | Select-Object Name, Length | Format-Table -AutoSize
 }
 
 if ($Only -in @("all", "ocr")) {

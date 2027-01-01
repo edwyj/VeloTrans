@@ -258,6 +258,151 @@ internal sealed class AudioPlaybackSession : IAsyncDisposable
     }
 
     /// <summary>
+    /// 流式 PCM 分块编码（不裁静音、不做逐块淡出），仅在首块可选淡入、末块可选淡出，
+    /// 避免 80 ms 流式分块产生周期性点击或音量起伏。
+    /// </summary>
+    internal static byte[] BuildStreamChunkPcmBytes(
+        ReadOnlySpan<float> samples,
+        int leadingSilenceSamples,
+        int fadeInSamples = 0,
+        int fadeOutSamples = 0)
+    {
+        int lead = Math.Max(0, leadingSilenceSamples);
+        byte[] bytes = new byte[(lead + samples.Length) * sizeof(float)];
+        Span<float> dst = MemoryMarshal.Cast<byte, float>(bytes.AsSpan());
+
+        for (int i = 0; i < samples.Length; i++)
+        {
+            dst[lead + i] = SoftLimitSample(samples[i]);
+        }
+
+        if (fadeInSamples > 0 && samples.Length >= 2)
+        {
+            int fade = Math.Min(fadeInSamples, samples.Length);
+            for (int i = 0; i < fade; i++)
+            {
+                float gain = 0.5f * (1f - MathF.Cos(MathF.PI * i / fade));
+                dst[lead + i] *= gain;
+            }
+        }
+
+        if (fadeOutSamples > 0 && samples.Length >= 2)
+        {
+            int fade = Math.Min(fadeOutSamples, samples.Length);
+            for (int i = 0; i < fade; i++)
+            {
+                float gain = 0.5f * (1f - MathF.Cos(MathF.PI * i / fade));
+                dst[lead + samples.Length - 1 - i] *= gain;
+            }
+        }
+
+        return bytes;
+    }
+
+    /// <summary>
+    /// 写入连续流式 PCM 采样块（如 Qwen3-TTS 24 kHz 流式输出）。
+    /// 仅在首段可听块补足前置静音并施加 5 ms 余弦淡入，后续块无缝拼接。
+    /// </summary>
+    public void AddRawStreamChunk(
+        ReadOnlySpan<float> samples,
+        int sampleRate,
+        bool isFirstAudibleChunk = false,
+        bool isFinalChunk = false)
+    {
+        WasapiOut? staleDevice = null;
+        MMDevice? staleEndpoint = null;
+        lock (_sync)
+        {
+            if (_stopped || samples.IsEmpty || sampleRate <= 0)
+            {
+                return;
+            }
+
+            if (_buffer is not null && _sampleRate != sampleRate)
+            {
+                staleDevice = _out;
+                staleEndpoint = _endpoint;
+                _out = null;
+                _endpoint = null;
+                _buffer.ClearBuffer();
+                _buffer = null;
+                _sampleRate = 0;
+                _playStartTimestamp = 0;
+                _firstClipAdded = false;
+            }
+
+            int fadeIn = isFirstAudibleChunk ? Math.Min(sampleRate * EdgeFadeMs / 1000, samples.Length / 2) : 0;
+            int fadeOut = isFinalChunk ? Math.Min(sampleRate * EdgeFadeMs / 1000, samples.Length / 2) : 0;
+
+            if (_buffer is null)
+            {
+                int leadSamples = ComputeLeadingSilenceSamples(
+                    sampleRate, _leadingSilence, TimeSpan.Zero, MinSafetyLead);
+                byte[] bytes = BuildStreamChunkPcmBytes(samples, leadSamples, fadeIn, fadeOut);
+
+                BufferedWaveProvider buffer = CreateBuffer(sampleRate);
+                buffer.AddSamples(bytes, 0, bytes.Length);
+                WasapiOut device = CreateAndStartDevice(buffer, out MMDevice? endpoint);
+
+                _buffer = buffer;
+                _out = device;
+                _endpoint = endpoint;
+                _sampleRate = sampleRate;
+                _playStartTimestamp = Stopwatch.GetTimestamp();
+                _firstClipAdded = true;
+            }
+            else if (!_firstClipAdded)
+            {
+                TimeSpan elapsed = _playStartTimestamp != 0
+                    ? Stopwatch.GetElapsedTime(_playStartTimestamp)
+                    : TimeSpan.Zero;
+                int leadSamples = ComputeLeadingSilenceSamples(
+                    sampleRate, _leadingSilence, elapsed, MinSafetyLead);
+                byte[] bytes = BuildStreamChunkPcmBytes(samples, leadSamples, fadeIn, fadeOut);
+
+                _buffer.AddSamples(bytes, 0, bytes.Length);
+                _firstClipAdded = true;
+            }
+            else
+            {
+                byte[] bytes = BuildStreamChunkPcmBytes(samples, 0, fadeIn, fadeOut);
+                _buffer.AddSamples(bytes, 0, bytes.Length);
+            }
+        }
+
+        if (staleDevice is not null || staleEndpoint is not null)
+        {
+            _ = Task.Run(() => DisposeDevice(staleDevice, staleEndpoint));
+        }
+    }
+
+    /// <summary>在连续流式段落之间追加一小段静音。</summary>
+    public void AddTrailingSilence(TimeSpan duration, int sampleRate)
+    {
+        if (duration <= TimeSpan.Zero || sampleRate <= 0)
+        {
+            return;
+        }
+
+        lock (_sync)
+        {
+            if (_stopped || _buffer is null || _sampleRate != sampleRate)
+            {
+                return;
+            }
+
+            int count = (int)Math.Round(duration.TotalSeconds * sampleRate);
+            if (count <= 0)
+            {
+                return;
+            }
+
+            byte[] silence = new byte[count * sizeof(float)];
+            _buffer.AddSamples(silence, 0, silence.Length);
+        }
+    }
+
+    /// <summary>
     /// 提前打开音频设备并开始输出静音（<c>ReadFully = true</c>），在首句合成期间并行唤醒声卡/蓝牙。
     /// </summary>
     public void PreWarm(int sampleRate)

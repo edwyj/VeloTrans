@@ -579,6 +579,11 @@ public partial class App : Wpf.Application
     private async Task ApplyDeviceModeAsync(DeviceMode mode)
     {
         await _engine!.SetDeviceModeAsync(mode).ConfigureAwait(false);
+        if (mode == DeviceMode.CpuOnly && _tts is MultilingualTtsEngine multi && multi.IsQwen3RunningOnGpu)
+        {
+            await multi.ReleaseAsync().ConfigureAwait(false);
+        }
+
         _configService?.Save();
         await Dispatcher.InvokeAsync(() => _tray?.SetDeviceMode(mode));
     }
@@ -624,6 +629,9 @@ public partial class App : Wpf.Application
                 RunDeviceBenchmark = ct => _engine is LlamaServerManager mgr
                     ? mgr.RunDeviceBenchmarkAsync(ct)
                     : throw new InvalidOperationException("当前翻译引擎不支持硬件测速。"),
+                PreviewVoice = (lang, voice, ct) => _tts is MultilingualTtsEngine multi
+                    ? multi.PreviewVoiceAsync(lang, voice, ct)
+                    : Task.CompletedTask,
                 CheckForUpdates = async ct =>
                 {
                     UpdateCheckResult result = await AppUpdateService.CheckForUpdateAsync(ct: ct).ConfigureAwait(false);

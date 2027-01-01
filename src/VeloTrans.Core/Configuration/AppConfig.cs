@@ -47,10 +47,25 @@ public sealed class LlmConfig
 /// <summary>离线 TTS 配置。</summary>
 public sealed class TtsConfig
 {
-    /// <summary>路由策略：Auto（中/英走 Kokoro v1.1 FP32，日文走 Supertonic3）/ Kokoro / Matcha / Supertonic3。</summary>
+    /// <summary>路由策略：Auto（Qwen3-TTS 可用时优先走 Qwen3，否则回退 Kokoro / Supertonic3 / Matcha）/ Qwen3 / Kokoro / Matcha / Supertonic3。</summary>
     public string Engine { get; set; } = "Auto";
 
-    /// <summary>主 TTS 模型目录（默认 Kokoro v1.1 FP32，24 kHz 高自然度中/英，x86 8 线程 RTF ≈ 0.34~0.39）。</summary>
+    /// <summary>Qwen3-TTS（speech.cpp）本地推理服务端路径。</summary>
+    public string QwenServerPath { get; set; } = "runtime/speech/speech.exe";
+
+    /// <summary>Qwen3-TTS GGUF 模型路径（24 kHz 流式，10 语种，9 音色）。</summary>
+    public string QwenModelPath { get; set; } = "runtime/models/tts/qwen3-tts/Qwen3-TTS-12Hz-0.6B-CustomVoice-Q5_K.gguf";
+
+    /// <summary>中文默认音色（Qwen3-TTS）。</summary>
+    public string ChineseVoice { get; set; } = "serena";
+
+    /// <summary>英文默认音色（Qwen3-TTS）。</summary>
+    public string EnglishVoice { get; set; } = "aiden";
+
+    /// <summary>日文默认音色（Qwen3-TTS）。</summary>
+    public string JapaneseVoice { get; set; } = "ono_anna";
+
+    /// <summary>传统备用 TTS 模型目录（Kokoro v1.1 FP32，24 kHz）。</summary>
     public string ModelDir { get; set; } = "runtime/models/tts/kokoro-multi-lang-v1_1";
 
     /// <summary>日文专用 TTS 模型目录（Supertonic 3 int8）。</summary>

@@ -7,18 +7,19 @@ namespace VeloTrans.Engine.Tts;
 
 /// <summary>
 /// 多语种离线 TTS 路由引擎：
-/// - 中文 / 英文 / 中英混读 → <see cref="KokoroTtsEngine"/>（Kokoro v1.1 FP32，24 kHz，103 音色）；
-/// - 日文 → <see cref="SupertonicTtsEngine"/>（Supertonic 3 int8，原生 ja，44.1 kHz，NumSteps = 5）；
-/// - 可选 <see cref="MatchaTtsEngine"/>（手动指定 <c>tts.Engine = "Matcha"</c> 或 Kokoro 缺失时回退）。
+/// - 默认（<c>Auto</c>）在 Qwen3-TTS 资产就绪时优先使用 <see cref="Qwen3TtsEngine"/>（24 kHz 真流式，10 语种，9 音色）；
+/// - 若 Qwen3-TTS 未安装，则优雅回退至传统引擎：中 / 英 → <see cref="KokoroTtsEngine"/>（或 <see cref="MatchaTtsEngine"/>），日文 → <see cref="SupertonicTtsEngine"/>。
 /// </summary>
 public sealed class MultilingualTtsEngine : ITtsEngine
 {
     public const string AutoEngine = "Auto";
+    public const string Qwen3EngineName = "Qwen3";
     public const string MatchaEngineName = "Matcha";
     public const string KokoroEngineName = "Kokoro";
     public const string SupertonicEngineName = "Supertonic3";
 
     private readonly AppConfig _config;
+    private readonly Qwen3TtsEngine _qwen3;
     private readonly MatchaTtsEngine _matcha;
     private readonly KokoroTtsEngine _kokoro;
     private readonly SupertonicTtsEngine _supertonic;
@@ -26,6 +27,7 @@ public sealed class MultilingualTtsEngine : ITtsEngine
     public MultilingualTtsEngine(AppConfig config, TimeSpan? idleCheckInterval = null)
     {
         _config = config ?? throw new ArgumentNullException(nameof(config));
+        _qwen3 = new Qwen3TtsEngine(config, idleCheckInterval);
         _matcha = new MatchaTtsEngine(config, idleCheckInterval);
         _kokoro = new KokoroTtsEngine(config, idleCheckInterval);
         _supertonic = new SupertonicTtsEngine(
@@ -34,6 +36,8 @@ public sealed class MultilingualTtsEngine : ITtsEngine
             modelDirSelector: () => _config.Tts.JapaneseModelDir);
     }
 
+    public bool IsQwen3Loaded => _qwen3.IsLoaded;
+    public bool IsQwen3RunningOnGpu => _qwen3.IsRunningOnGpu;
     public bool IsMatchaLoaded => _matcha.IsLoaded;
     public bool IsKokoroLoaded => _kokoro.IsLoaded;
     public bool IsSupertonicLoaded => _supertonic.IsLoaded;
@@ -87,6 +91,11 @@ public sealed class MultilingualTtsEngine : ITtsEngine
     public ITtsEngine SelectEngine(string text, Language language)
     {
         string mode = _config.Tts.Engine?.Trim() ?? AutoEngine;
+        if (string.Equals(mode, Qwen3EngineName, StringComparison.OrdinalIgnoreCase))
+        {
+            return _qwen3;
+        }
+
         if (string.Equals(mode, MatchaEngineName, StringComparison.OrdinalIgnoreCase))
         {
             return _matcha;
@@ -102,6 +111,11 @@ public sealed class MultilingualTtsEngine : ITtsEngine
             return _supertonic;
         }
 
+        if (_qwen3.IsAvailable())
+        {
+            return _qwen3;
+        }
+
         Language resolved = ResolveUtteranceLanguage(text, language);
         if (resolved == Language.Japanese)
         {
@@ -111,7 +125,7 @@ public sealed class MultilingualTtsEngine : ITtsEngine
         return _kokoro.IsAvailable() ? _kokoro : _matcha;
     }
 
-    /// <summary>后台预热默认中/英 TTS 引擎（模型缺失时静默跳过，不影响 Lite 启动）。</summary>
+    /// <summary>后台预热默认中/英 TTS 引擎（Qwen3 采用按需懒启动以保持空闲 0 显存与低内存）。</summary>
     public async Task WarmupAsync(CancellationToken ct = default)
     {
         try
@@ -119,6 +133,9 @@ public sealed class MultilingualTtsEngine : ITtsEngine
             ITtsEngine target = SelectEngine("你好", Language.Chinese);
             switch (target)
             {
+                case Qwen3TtsEngine:
+                    // Qwen3-TTS 通过 speech.exe 按需懒启动（冷启动仅 ~1s），不在启动时预热。
+                    break;
                 case KokoroTtsEngine k when k.IsAvailable():
                     await k.WarmupAsync(ct).ConfigureAwait(false);
                     break;
@@ -135,6 +152,30 @@ public sealed class MultilingualTtsEngine : ITtsEngine
         }
     }
 
+    /// <summary>使用指定 Qwen3-TTS 音色试听某语种示例句（不修改已保存配置）。</summary>
+    public async Task PreviewVoiceAsync(Language language, string voiceId, CancellationToken ct = default)
+    {
+        if (!_qwen3.IsAvailable())
+        {
+            throw new FileNotFoundException("尚未安装 Qwen3-TTS 语音组件，请先在「模型管理」中下载语音朗读（TTS）。");
+        }
+
+        string sample = language switch
+        {
+            Language.English => "Hello, this is VeloTrans offline voice.",
+            Language.Japanese => "こんにちは、VeloTransのオフライン音声です。",
+            _ => "你好，我是 VeloTrans 离线语音助手。",
+        };
+
+        await Task.WhenAll(
+            _matcha.StopAsync(ct),
+            _kokoro.StopAsync(ct),
+            _supertonic.StopAsync(ct))
+            .ConfigureAwait(false);
+
+        await _qwen3.SpeakWithVoiceAsync(sample, language, voiceId, ct).ConfigureAwait(false);
+    }
+
     /// <summary>按语种路由并纯合成 PCM 波形（供测试校验）。</summary>
     public Task<TtsAudioClip> SynthesizeToSamplesAsync(string text, Language language, CancellationToken ct = default)
     {
@@ -142,6 +183,7 @@ public sealed class MultilingualTtsEngine : ITtsEngine
         ITtsEngine target = SelectEngine(text, resolved);
         return target switch
         {
+            Qwen3TtsEngine q => q.SynthesizeToSamplesAsync(text, resolved, voiceOverride: null, ct),
             MatchaTtsEngine m => m.SynthesizeToSamplesAsync(text, resolved, ct),
             KokoroTtsEngine k => k.SynthesizeToSamplesAsync(text, resolved, ct),
             SupertonicTtsEngine s => s.SynthesizeToSamplesAsync(text, resolved, ct),
@@ -154,8 +196,9 @@ public sealed class MultilingualTtsEngine : ITtsEngine
         Language resolved = ResolveUtteranceLanguage(text, language);
         ITtsEngine target = SelectEngine(text, resolved);
 
-        // 切换语种朗读时立即打断其他引擎，避免叠音。
+        // 切换语种或引擎朗读时立即打断其他引擎，避免叠音。
         await Task.WhenAll(
+            ReferenceEquals(target, _qwen3) ? Task.CompletedTask : _qwen3.StopAsync(cancellationToken),
             ReferenceEquals(target, _matcha) ? Task.CompletedTask : _matcha.StopAsync(cancellationToken),
             ReferenceEquals(target, _kokoro) ? Task.CompletedTask : _kokoro.StopAsync(cancellationToken),
             ReferenceEquals(target, _supertonic) ? Task.CompletedTask : _supertonic.StopAsync(cancellationToken))
@@ -166,18 +209,21 @@ public sealed class MultilingualTtsEngine : ITtsEngine
 
     public Task StopAsync(CancellationToken cancellationToken = default)
         => Task.WhenAll(
+            _qwen3.StopAsync(cancellationToken),
             _matcha.StopAsync(cancellationToken),
             _kokoro.StopAsync(cancellationToken),
             _supertonic.StopAsync(cancellationToken));
 
     public Task ReleaseAsync(CancellationToken cancellationToken = default)
         => Task.WhenAll(
+            _qwen3.ReleaseAsync(cancellationToken),
             _matcha.ReleaseAsync(cancellationToken),
             _kokoro.ReleaseAsync(cancellationToken),
             _supertonic.ReleaseAsync(cancellationToken));
 
     public async ValueTask DisposeAsync()
     {
+        await _qwen3.DisposeAsync().ConfigureAwait(false);
         await _matcha.DisposeAsync().ConfigureAwait(false);
         await _kokoro.DisposeAsync().ConfigureAwait(false);
         await _supertonic.DisposeAsync().ConfigureAwait(false);

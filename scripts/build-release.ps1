@@ -165,8 +165,8 @@ if (-not $SkipFull) {
     $runtimeDst = Join-Path $fullDir "runtime"
     Copy-TreeClean -Source (Join-Path $runtimeSrc "llama") -Destination (Join-Path $runtimeDst "llama")
     Copy-TreeClean -Source (Join-Path $runtimeSrc "models\llm") -Destination (Join-Path $runtimeDst "models\llm")
-    Copy-TreeClean -Source (Join-Path $runtimeSrc "models\tts\kokoro-multi-lang-v1_1") -Destination (Join-Path $runtimeDst "models\tts\kokoro-multi-lang-v1_1")
-    Copy-TreeClean -Source (Join-Path $runtimeSrc "models\tts\supertonic-3-tts-int8") -Destination (Join-Path $runtimeDst "models\tts\supertonic-3-tts-int8")
+    Copy-TreeClean -Source (Join-Path $runtimeSrc "speech") -Destination (Join-Path $runtimeDst "speech")
+    Copy-TreeClean -Source (Join-Path $runtimeSrc "models\tts\qwen3-tts") -Destination (Join-Path $runtimeDst "models\tts\qwen3-tts")
     Copy-TreeClean -Source (Join-Path $runtimeSrc "models\ocr") -Destination (Join-Path $runtimeDst "models\ocr")
 
     $required = @(
@@ -179,8 +179,8 @@ if (-not $SkipFull) {
         "msvcp140_1.dll",
         "runtime\llama\llama-server.exe",
         "runtime\models\llm\Hy-MT3-1.8B-Q4_K_M.gguf",
-        "runtime\models\tts\kokoro-multi-lang-v1_1\model.onnx",
-        "runtime\models\tts\supertonic-3-tts-int8\tts.json",
+        "runtime\speech\speech.exe",
+        "runtime\models\tts\qwen3-tts\Qwen3-TTS-12Hz-0.6B-CustomVoice-Q5_K.gguf",
         "runtime\models\ocr\PP-OCRv6_rec_small.onnx"
     )
     foreach ($rel in $required) {

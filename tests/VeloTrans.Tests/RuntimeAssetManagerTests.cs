@@ -59,12 +59,8 @@ public class RuntimeAssetManagerTests
             Touch(Path.Combine(dataRoot, config.Llm.ServerPath));
             Touch(Path.Combine(dataRoot, config.Llm.ModelPath));
 
-            foreach (string f in new[] { "model.onnx", "voices.bin", "tokens.txt", "lexicon-us-en.txt", "lexicon-zh.txt" })
-            {
-                Touch(Path.Combine(dataRoot, config.Tts.ModelDir, f));
-            }
-
-            Touch(Path.Combine(dataRoot, config.Tts.JapaneseModelDir, "tts.json"));
+            Touch(Path.Combine(dataRoot, config.Tts.QwenServerPath));
+            Touch(Path.Combine(dataRoot, config.Tts.QwenModelPath));
 
             foreach (string f in new[]
                      {
@@ -135,6 +131,19 @@ public class RuntimeAssetManagerTests
         IReadOnlyList<string> domGh = RuntimeAssetManager.BuildGitHubAssetUrls(gh, DownloadMirror.DomesticFirst);
         Assert.StartsWith("https://gh-proxy.com/", domGh[0]);
         Assert.Equal(gh, domGh[1]);
+
+        IReadOnlyList<string> autoQwen = RuntimeAssetManager.BuildQwenTtsModelUrls(DownloadMirror.Auto);
+        Assert.Equal(2, autoQwen.Count);
+        Assert.Contains("huggingface.co", autoQwen[0]);
+        Assert.Contains("hf-mirror.com", autoQwen[1]);
+
+        IReadOnlyList<string> officialQwen = RuntimeAssetManager.BuildQwenTtsModelUrls(DownloadMirror.OfficialFirst);
+        Assert.Contains("huggingface.co", officialQwen[0]);
+        Assert.Contains("hf-mirror.com", officialQwen[1]);
+
+        IReadOnlyList<string> domQwen = RuntimeAssetManager.BuildQwenTtsModelUrls(DownloadMirror.DomesticFirst);
+        Assert.Contains("hf-mirror.com", domQwen[0]);
+        Assert.Contains("huggingface.co", domQwen[1]);
     }
 
     [Fact]

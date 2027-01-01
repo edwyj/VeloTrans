@@ -9,7 +9,10 @@ using VeloTrans.App.Runtime;
 using VeloTrans.Core;
 using VeloTrans.Core.Configuration;
 using VeloTrans.Engine.Llm;
-// WinForms 的全局 using 会带进同名类型，这里固定为 WPF 的。
+using VeloTrans.Engine.Tts;
+// WinForms 的全局 using 会带进同名类型，这里固定为 WPF / Core 的。
+using Button = System.Windows.Controls.Button;
+using CoreLanguage = VeloTrans.Core.Language;
 using TextBox = System.Windows.Controls.TextBox;
 using ComboBox = System.Windows.Controls.ComboBox;
 using KeyEventArgs = System.Windows.Input.KeyEventArgs;
@@ -32,11 +35,16 @@ public partial class SettingsWindow : Window
     private HwndSource? _source;
     private CancellationTokenSource? _updateCheckCts;
     private CancellationTokenSource? _deviceBenchCts;
+    private CancellationTokenSource? _previewVoiceCts;
+    private string _preservedTtsModelDir = "runtime/models/tts/kokoro-multi-lang-v1_1";
+    private int _preservedTtsSpeakerId;
+    private double _preservedTtsSpeed = 1.0;
     private int _recordingCount;
 
     public SettingsWindow()
     {
         InitializeComponent();
+        PopulateVoiceBoxes();
 
         _errorBlocks = new Dictionary<string, TextBlock>(StringComparer.Ordinal)
         {
@@ -49,7 +57,10 @@ public partial class SettingsWindow : Window
             ["llm.ServerPath"] = ServerPathError,
             ["llm.ModelPath"] = ModelPathError,
             ["ui.Theme"] = ThemeError,
-            ["tts.ModelDir"] = TtsModelDirError,
+            ["tts.ChineseVoice"] = TtsError,
+            ["tts.EnglishVoice"] = TtsError,
+            ["tts.JapaneseVoice"] = TtsError,
+            ["tts.ModelDir"] = TtsError,
             ["tts.SpeakerId"] = TtsError,
             ["tts.Speed"] = TtsError,
             ["tts.Volume"] = TtsError,
@@ -88,6 +99,9 @@ public partial class SettingsWindow : Window
     /// <summary>运行 CPU 与 GPU 微基准测速。</summary>
     public Func<CancellationToken, Task<DeviceBenchmarkResult>>? RunDeviceBenchmark { get; set; }
 
+    /// <summary>试听指定语种的 Qwen3-TTS 音色。</summary>
+    public Func<CoreLanguage, string, CancellationToken, Task>? PreviewVoice { get; set; }
+
     /// <summary>是否有快捷键录入框正在录制。</summary>
     public bool IsRecordingHotkey => _recordingCount > 0;
 
@@ -116,9 +130,12 @@ public partial class SettingsWindow : Window
         UpdateCheckStatusText.Text = string.Empty;
         RefreshDeviceBenchStatus();
 
-        TtsModelDirBox.Text = draft.TtsModelDir;
-        SpeakerIdBox.Text = draft.TtsSpeakerId.ToString();
-        TtsSpeedBox.Text = draft.TtsSpeed.ToString("0.##");
+        _preservedTtsModelDir = draft.TtsModelDir;
+        _preservedTtsSpeakerId = draft.TtsSpeakerId;
+        _preservedTtsSpeed = draft.TtsSpeed;
+        SelectVoice(ChineseVoiceBox, draft.TtsChineseVoice, CoreLanguage.Chinese);
+        SelectVoice(EnglishVoiceBox, draft.TtsEnglishVoice, CoreLanguage.English);
+        SelectVoice(JapaneseVoiceBox, draft.TtsJapaneseVoice, CoreLanguage.Japanese);
         int volumePercent = (int)Math.Round(Math.Clamp(draft.TtsVolume, SettingsDraft.MinVolume, SettingsDraft.MaxVolume) * 100.0);
         TtsVolumeSlider.Value = volumePercent;
         TtsVolumeValueText.Text = $"{volumePercent}%";
@@ -240,7 +257,12 @@ public partial class SettingsWindow : Window
             StartWithWindows = StartWithWindowsBox.IsChecked == true,
             AlwaysOnTop = AlwaysOnTopBox.IsChecked == true,
             AutoCheckUpdates = AutoCheckUpdatesBox.IsChecked == true,
-            TtsModelDir = TtsModelDirBox.Text,
+            TtsChineseVoice = SelectedVoice(ChineseVoiceBox, CoreLanguage.Chinese),
+            TtsEnglishVoice = SelectedVoice(EnglishVoiceBox, CoreLanguage.English),
+            TtsJapaneseVoice = SelectedVoice(JapaneseVoiceBox, CoreLanguage.Japanese),
+            TtsModelDir = _preservedTtsModelDir,
+            TtsSpeakerId = _preservedTtsSpeakerId,
+            TtsSpeed = _preservedTtsSpeed,
             OcrEngine = SelectedTag(OcrEngineBox, SettingsDraft.OcrEngines) ?? "RapidOcr",
             OcrModelDir = OcrModelDirBox.Text,
             OcrAutoMergeLines = AutoMergeLinesBox.IsChecked == true,
@@ -249,14 +271,6 @@ public partial class SettingsWindow : Window
         draft.MinFreeVramMb = ReadInt(MinFreeVramBox, "llm.MinFreeVramMb", "最小可用显存", errors);
         draft.YieldVramThresholdMb = ReadInt(YieldVramBox, "llm.YieldVramThresholdMb", "显存礼让阈值", errors);
         draft.IdleTimeoutSeconds = ReadInt(IdleTimeoutBox, "llm.IdleTimeoutSeconds", "空闲释放时长", errors);
-        draft.TtsSpeakerId = ReadInt(SpeakerIdBox, "tts.SpeakerId", "音色 ID", errors);
-        if (!SettingsDraft.TryParseDouble(TtsSpeedBox.Text, out double speed))
-        {
-            errors.Add(new SettingsError("tts.Speed", "语速须为数字"));
-            speed = 1.0;
-        }
-
-        draft.TtsSpeed = speed;
         draft.TtsVolume = Math.Clamp(Math.Round(TtsVolumeSlider.Value) / 100.0, SettingsDraft.MinVolume, SettingsDraft.MaxVolume);
         return draft;
     }
@@ -448,6 +462,97 @@ public partial class SettingsWindow : Window
         }
     }
 
+    private void PopulateVoiceBoxes()
+    {
+        foreach (ComboBox box in new[] { ChineseVoiceBox, EnglishVoiceBox, JapaneseVoiceBox })
+        {
+            box.Items.Clear();
+            foreach (Qwen3VoiceOption voice in Qwen3TtsEngine.SupportedVoices)
+            {
+                box.Items.Add(new ComboBoxItem
+                {
+                    Content = voice.DisplayName,
+                    Tag = voice.Id,
+                });
+            }
+        }
+    }
+
+    private static void SelectVoice(ComboBox box, string? voiceId, CoreLanguage language)
+    {
+        string normalized = Qwen3TtsEngine.NormalizeVoice(voiceId, language);
+        for (int i = 0; i < box.Items.Count; i++)
+        {
+            if (box.Items[i] is ComboBoxItem item
+                && string.Equals(item.Tag as string, normalized, StringComparison.OrdinalIgnoreCase))
+            {
+                box.SelectedIndex = i;
+                return;
+            }
+        }
+
+        if (box.Items.Count > 0)
+        {
+            box.SelectedIndex = 0;
+        }
+    }
+
+    private static string SelectedVoice(ComboBox box, CoreLanguage language)
+        => box.SelectedItem is ComboBoxItem item && item.Tag is string id
+            ? Qwen3TtsEngine.NormalizeVoice(id, language)
+            : Qwen3TtsEngine.GetDefaultVoice(language);
+
+    private void PreviewChineseVoiceButton_Click(object sender, RoutedEventArgs e)
+        => _ = PreviewVoiceAsync(CoreLanguage.Chinese, ChineseVoiceBox, PreviewChineseVoiceButton);
+
+    private void PreviewEnglishVoiceButton_Click(object sender, RoutedEventArgs e)
+        => _ = PreviewVoiceAsync(CoreLanguage.English, EnglishVoiceBox, PreviewEnglishVoiceButton);
+
+    private void PreviewJapaneseVoiceButton_Click(object sender, RoutedEventArgs e)
+        => _ = PreviewVoiceAsync(CoreLanguage.Japanese, JapaneseVoiceBox, PreviewJapaneseVoiceButton);
+
+    private async Task PreviewVoiceAsync(CoreLanguage language, ComboBox box, Button button)
+    {
+        if (PreviewVoice is null)
+        {
+            return;
+        }
+
+        _previewVoiceCts?.Cancel();
+        _previewVoiceCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _previewVoiceCts = cts;
+
+        string voiceId = SelectedVoice(box, language);
+        TtsError.Text = string.Empty;
+        string originalLabel = button.Content as string ?? "试听";
+        button.Content = "试听中…";
+
+        try
+        {
+            await PreviewVoice(language, voiceId, cts.Token).ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            if (ReferenceEquals(_previewVoiceCts, cts))
+            {
+                TtsError.Text = $"试听失败：{ex.Message}";
+            }
+        }
+        finally
+        {
+            button.Content = originalLabel;
+            if (ReferenceEquals(_previewVoiceCts, cts))
+            {
+                _previewVoiceCts = null;
+                cts.Dispose();
+            }
+        }
+    }
+
     private void OnWindowClosed(object? sender, EventArgs e)
     {
         _updateCheckCts?.Cancel();
@@ -456,6 +561,9 @@ public partial class SettingsWindow : Window
         _deviceBenchCts?.Cancel();
         _deviceBenchCts?.Dispose();
         _deviceBenchCts = null;
+        _previewVoiceCts?.Cancel();
+        _previewVoiceCts?.Dispose();
+        _previewVoiceCts = null;
         _source?.RemoveHook(WindowHook);
         _source = null;
         RecordingChanged = null;
@@ -463,6 +571,7 @@ public partial class SettingsWindow : Window
         UpdateAvailable = null;
         GetCachedBenchmark = null;
         RunDeviceBenchmark = null;
+        PreviewVoice = null;
         Commit = null;
     }
 }

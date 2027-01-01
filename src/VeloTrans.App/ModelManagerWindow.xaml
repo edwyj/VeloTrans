@@ -381,9 +381,9 @@
                                 <Border x:Name="TtsBadgeBorder" Style="{StaticResource StatusBadge}" Background="{DynamicResource ChipBrush}">
                                     <TextBlock x:Name="TtsBadgeText" Text="待下载" FontSize="10.5" FontWeight="Medium" Foreground="{DynamicResource WarnBrush}" />
                                 </Border>
-                                <TextBlock Text="约 530 MB" Margin="8,0,0,0" FontSize="11.5" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
+                                <TextBlock Text="约 895 MB" Margin="8,0,0,0" FontSize="11.5" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
                             </StackPanel>
-                            <TextBlock Text="Kokoro v1.1 FP32（中/英，24 kHz）+ Supertonic 3（日文）"
+                            <TextBlock Text="speech.cpp + Qwen3-TTS 0.6B（中 / 英 / 日，24 kHz 流式，9 音色）"
                                        FontSize="11.5" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" />
                             <TextBlock x:Name="TtsStatusText" FontSize="11" Foreground="{DynamicResource MutedBrush}" Margin="0,3,0,0" TextWrapping="Wrap" />
                         </StackPanel>

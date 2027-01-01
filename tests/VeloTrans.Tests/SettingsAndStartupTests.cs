@@ -573,9 +573,9 @@ public class SettingsAndStartupTests
                 Assert.True(scrollBar.ActualHeight > 0, $"内容超高时应显示纵向滚动条（窗口高 {window.ActualHeight}）");
                 Assert.NotNull(scrollBar.Template.FindName("PART_Track", scrollBar));
 
-                // 三个下拉框的弹出层模板都能展开。
+                // 六个下拉框的弹出层模板都能展开（设备、主题、中/英/日音色、OCR 引擎）。
                 IReadOnlyList<System.Windows.Controls.ComboBox> boxes = FindVisuals<System.Windows.Controls.ComboBox>(window).ToList();
-                Assert.Equal(3, boxes.Count);
+                Assert.Equal(6, boxes.Count);
                 foreach (System.Windows.Controls.ComboBox box in boxes)
                 {
                     box.IsDropDownOpen = true;
@@ -659,5 +659,36 @@ public class SettingsAndStartupTests
         {
             ExceptionDispatchInfo.Capture(error).Throw();
         }
+    }
+}
+
+public class SettingsDraftVoiceTests
+{
+    [Fact]
+    public void Defaults_Validation_AndRoundTrip()
+    {
+        AppConfig config = AppConfig.CreateDefault();
+        Assert.Equal("serena", config.Tts.ChineseVoice);
+        Assert.Equal("aiden", config.Tts.EnglishVoice);
+        Assert.Equal("ono_anna", config.Tts.JapaneseVoice);
+
+        SettingsDraft draft = SettingsDraft.FromConfig(config);
+        Assert.Equal("serena", draft.TtsChineseVoice);
+        Assert.Equal("aiden", draft.TtsEnglishVoice);
+        Assert.Equal("ono_anna", draft.TtsJapaneseVoice);
+        Assert.Empty(draft.Validate());
+
+        draft.TtsChineseVoice = "vivian";
+        draft.TtsEnglishVoice = "ryan";
+        draft.TtsJapaneseVoice = "sohee";
+        Assert.Empty(draft.Validate());
+        draft.ApplyTo(config);
+        Assert.Equal("vivian", config.Tts.ChineseVoice);
+        Assert.Equal("ryan", config.Tts.EnglishVoice);
+        Assert.Equal("sohee", config.Tts.JapaneseVoice);
+
+        draft.TtsChineseVoice = "invalid_voice";
+        IReadOnlyList<SettingsError> errors = draft.Validate();
+        Assert.Contains(errors, e => e.Field == "tts.ChineseVoice");
     }
 }

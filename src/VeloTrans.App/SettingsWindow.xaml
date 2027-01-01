@@ -518,15 +518,22 @@
                     <StackPanel>
                         <TextBlock Text="离线 TTS 与 OCR" Style="{StaticResource SectionTitle}" />
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                            <TextBlock Text="TTS 模型目录" Style="{StaticResource FieldLabel}" />
-                            <TextBox x:Name="TtsModelDirBox" Width="250" Style="{StaticResource PathTextBox}" />
+                            <TextBlock Text="中文音色" Style="{StaticResource FieldLabel}" />
+                            <ComboBox x:Name="ChineseVoiceBox" Width="215" Style="{StaticResource SettingComboBox}" />
+                            <Button x:Name="PreviewChineseVoiceButton" Content="试听" Margin="8,0,0,0"
+                                    Style="{StaticResource ChipButton}" Click="PreviewChineseVoiceButton_Click" />
                         </StackPanel>
-                        <TextBlock x:Name="TtsModelDirError" Style="{StaticResource ErrorText}" />
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                            <TextBlock Text="TTS 音色 / 语速" Style="{StaticResource FieldLabel}" />
-                            <TextBox x:Name="SpeakerIdBox" Width="56" Style="{StaticResource FieldTextBox}" ToolTip="音色 ID" />
-                            <TextBox x:Name="TtsSpeedBox" Width="56" Margin="8,0,0,0" Style="{StaticResource FieldTextBox}"
-                                     ToolTip="语速 0.5 ~ 2.0" />
+                            <TextBlock Text="英文音色" Style="{StaticResource FieldLabel}" />
+                            <ComboBox x:Name="EnglishVoiceBox" Width="215" Style="{StaticResource SettingComboBox}" />
+                            <Button x:Name="PreviewEnglishVoiceButton" Content="试听" Margin="8,0,0,0"
+                                    Style="{StaticResource ChipButton}" Click="PreviewEnglishVoiceButton_Click" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                            <TextBlock Text="日文音色" Style="{StaticResource FieldLabel}" />
+                            <ComboBox x:Name="JapaneseVoiceBox" Width="215" Style="{StaticResource SettingComboBox}" />
+                            <Button x:Name="PreviewJapaneseVoiceButton" Content="试听" Margin="8,0,0,0"
+                                    Style="{StaticResource ChipButton}" Click="PreviewJapaneseVoiceButton_Click" />
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                             <TextBlock Text="朗读音量" Style="{StaticResource FieldLabel}" />

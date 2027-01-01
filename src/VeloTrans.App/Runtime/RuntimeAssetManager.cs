@@ -69,11 +69,14 @@ public static class RuntimeAssetManager
     private const string HyMtModelScopeUrl =
         "https://www.modelscope.cn/models/Tencent-Hunyuan/Hy-MT3-1.8B-GGUF/resolve/master/Hy-MT3-1.8B-Q4_K_M.gguf";
 
-    private const string KokoroArchiveUrl =
-        "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_1.tar.bz2";
+    internal const string SpeechCppZipUrl =
+        "https://github.com/nyosegawa/speech.cpp/releases/download/v0.21.0/speech-0.21.0-windows-x64-vulkan.zip";
 
-    private const string SupertonicArchiveUrl =
-        "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2";
+    private const string QwenTtsHfUrl =
+        "https://huggingface.co/sakasegawa/Qwen3-TTS-12Hz-0.6B-CustomVoice-GGUF/resolve/main/Qwen3-TTS-12Hz-0.6B-CustomVoice-Q5_K.gguf";
+
+    private const string QwenTtsHfMirrorUrl =
+        "https://hf-mirror.com/sakasegawa/Qwen3-TTS-12Hz-0.6B-CustomVoice-GGUF/resolve/main/Qwen3-TTS-12Hz-0.6B-CustomVoice-Q5_K.gguf";
 
     private static readonly TimeSpan DefaultHeaderTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan ApiTimeout = TimeSpan.FromSeconds(8);
@@ -84,15 +87,6 @@ public static class RuntimeAssetManager
         ("ch_PP-LCNet_x0_25_textline_ori_cls_mobile.onnx", "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/cls/ch_PP-LCNet_x0_25_textline_ori_cls_mobile.onnx"),
         ("PP-OCRv6_rec_small.onnx", "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv6/rec/PP-OCRv6_rec_small.onnx"),
         ("ppocrv6_dict.txt", "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/paddle/PP-OCRv6/rec/PP-OCRv6_rec_small/ppocrv6_dict.txt"),
-    ];
-
-    private static readonly string[] KokoroRequiredFiles =
-    [
-        "model.onnx",
-        "voices.bin",
-        "tokens.txt",
-        "lexicon-us-en.txt",
-        "lexicon-zh.txt",
     ];
 
     /// <summary>需要随应用程序一起分发的 x64 Microsoft VC++ 运行库 DLL 列表。</summary>
@@ -159,6 +153,12 @@ public static class RuntimeAssetManager
         => mirror == DownloadMirror.DomesticFirst
             ? [HyMtModelScopeUrl, HyMtHfMirrorUrl, HyMtHuggingFaceUrl]
             : [HyMtHuggingFaceUrl, HyMtModelScopeUrl, HyMtHfMirrorUrl];
+
+    /// <summary>按下载策略生成 Qwen3-TTS 模型候选下载源列表（全部实测支持 HTTP 206 + GGUF）。</summary>
+    public static IReadOnlyList<string> BuildQwenTtsModelUrls(DownloadMirror mirror)
+        => mirror == DownloadMirror.DomesticFirst
+            ? [QwenTtsHfMirrorUrl, QwenTtsHfUrl]
+            : [QwenTtsHfUrl, QwenTtsHfMirrorUrl];
 
     /// <summary>按下载策略生成 GitHub Release 资产候选下载源列表（支持 gh-proxy.com 镜像兜底）。</summary>
     public static IReadOnlyList<string> BuildGitHubAssetUrls(string githubUrl, DownloadMirror mirror)
@@ -255,17 +255,16 @@ public static class RuntimeAssetManager
         }
 
         List<string> ttsMissing = [];
-        string kokoroDir = PathResolver.ResolvePath(config.Tts.ModelDir, baseDir, localAppDataOverride);
-        bool kokoroOk = KokoroRequiredFiles.All(f => File.Exists(Path.Combine(kokoroDir, f)));
-        if (!kokoroOk)
+        string qwenServerPath = PathResolver.ResolvePath(config.Tts.QwenServerPath, baseDir, localAppDataOverride);
+        string qwenModelPath = PathResolver.ResolvePath(config.Tts.QwenModelPath, baseDir, localAppDataOverride);
+        if (!File.Exists(qwenServerPath))
         {
-            ttsMissing.Add("Kokoro 中/英模型");
+            ttsMissing.Add("speech.exe");
         }
 
-        string jaDir = PathResolver.ResolvePath(config.Tts.JapaneseModelDir, baseDir, localAppDataOverride);
-        if (!File.Exists(Path.Combine(jaDir, "tts.json")))
+        if (!File.Exists(qwenModelPath))
         {
-            ttsMissing.Add("Supertonic 日文模型");
+            ttsMissing.Add(Path.GetFileName(qwenModelPath));
         }
 
         List<string> ocrMissing = [];
@@ -290,8 +289,8 @@ public static class RuntimeAssetManager
             new ComponentStatus(
                 RuntimeComponentKind.Tts,
                 "语音朗读（TTS）",
-                "Kokoro v1.1 FP32（中/英，24 kHz）+ Supertonic 3（日文）",
-                "约 530 MB",
+                "speech.cpp + Qwen3-TTS 0.6B（中 / 英 / 日，24 kHz 流式，9 音色）",
+                "约 895 MB",
                 ttsMissing.Count == 0,
                 ttsMissing.Count == 0 ? "已就绪" : $"缺少：{string.Join("、", ttsMissing)}"),
             new ComponentStatus(
@@ -471,42 +470,68 @@ public static class RuntimeAssetManager
         double spanPct,
         CancellationToken ct)
     {
-        string ttsRoot = Path.Combine(runtimeRoot, "models", "tts");
-        Directory.CreateDirectory(ttsRoot);
+        string speechDir = Path.Combine(runtimeRoot, "speech");
+        string qwenModelPath = Path.Combine(
+            runtimeRoot, "models", "tts", "qwen3-tts", "Qwen3-TTS-12Hz-0.6B-CustomVoice-Q5_K.gguf");
 
-        // 1. Kokoro v1.1 FP32
-        string kokoroDir = Path.Combine(ttsRoot, "kokoro-multi-lang-v1_1");
-        string kokoroArchive = Path.Combine(ttsRoot, "kokoro-multi-lang-v1_1.tar.bz2");
+        // 1. speech.cpp v0.21.0 Vulkan x64（自动主站 → gh-proxy 镜像）
+        string zipName = Path.GetFileName(new Uri(SpeechCppZipUrl).LocalPath);
+        string zipPath = Path.Combine(runtimeRoot, zipName);
         await DownloadFromCandidatesAsync(
-            BuildGitHubAssetUrls(KokoroArchiveUrl, mirror),
-            kokoroArchive,
+            BuildGitHubAssetUrls(SpeechCppZipUrl, mirror),
+            zipPath,
             RuntimeComponentKind.Tts,
             progress,
             basePct,
-            spanPct * 0.65,
+            spanPct * 0.08,
             ct).ConfigureAwait(false);
 
         progress?.Report(new AssetDownloadProgress(
-            RuntimeComponentKind.Tts, "kokoro-multi-lang-v1_1.tar.bz2", 0, null, 0, basePct + spanPct * 0.65,
-            "正在解压 Kokoro 中/英语音模型…"));
-        await ExtractTarBz2Async(kokoroArchive, kokoroDir, ct).ConfigureAwait(false);
+            RuntimeComponentKind.Tts, zipName, 0, null, 0, basePct + spanPct * 0.08,
+            "正在解压 speech.cpp 语音引擎…"));
 
-        // 2. Supertonic 3 int8 (日文)
-        string jaDir = Path.Combine(ttsRoot, "supertonic-3-tts-int8");
-        string jaArchive = Path.Combine(ttsRoot, "supertonic-3-tts-int8.tar.bz2");
+        string tmpExtract = Path.Combine(runtimeRoot, "_extract_speech_tmp");
+        try
+        {
+            if (Directory.Exists(tmpExtract))
+            {
+                Directory.Delete(tmpExtract, recursive: true);
+            }
+
+            await Task.Run(() => ZipFile.ExtractToDirectory(zipPath, tmpExtract, overwriteFiles: true), ct)
+                .ConfigureAwait(false);
+
+            string? serverFile = Directory.EnumerateFiles(tmpExtract, "speech.exe", SearchOption.AllDirectories)
+                .FirstOrDefault();
+            if (serverFile is null)
+            {
+                throw new InvalidOperationException("解压后未找到 speech.exe。");
+            }
+
+            string binDir = Path.GetDirectoryName(serverFile)!;
+            Directory.CreateDirectory(speechDir);
+            File.Copy(serverFile, Path.Combine(speechDir, "speech.exe"), overwrite: true);
+            foreach (string dll in Directory.EnumerateFiles(binDir, "*.dll", SearchOption.TopDirectoryOnly))
+            {
+                File.Copy(dll, Path.Combine(speechDir, Path.GetFileName(dll)), overwrite: true);
+            }
+            CopyBundledVcRuntimeDlls(AppContext.BaseDirectory, speechDir);
+        }
+        finally
+        {
+            TryDeleteDirectory(tmpExtract);
+            TryDeleteFile(zipPath);
+        }
+
+        // 2. Qwen3-TTS-12Hz-0.6B-CustomVoice-Q5_K.gguf（HuggingFace / HF-Mirror 自动故障转移）
         await DownloadFromCandidatesAsync(
-            BuildGitHubAssetUrls(SupertonicArchiveUrl, mirror),
-            jaArchive,
+            BuildQwenTtsModelUrls(mirror),
+            qwenModelPath,
             RuntimeComponentKind.Tts,
             progress,
-            basePct + spanPct * 0.70,
-            spanPct * 0.25,
+            basePct + spanPct * 0.10,
+            spanPct * 0.90,
             ct).ConfigureAwait(false);
-
-        progress?.Report(new AssetDownloadProgress(
-            RuntimeComponentKind.Tts, "supertonic-3-tts-int8.tar.bz2", 0, null, 0, basePct + spanPct * 0.95,
-            "正在解压 Supertonic 日文语音模型…"));
-        await ExtractTarBz2Async(jaArchive, jaDir, ct).ConfigureAwait(false);
     }
 
     private static async Task DownloadOcrAsync(

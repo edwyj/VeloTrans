@@ -15,6 +15,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\VeloTrans.Core\VeloTrans.Core.csproj" />
+    <ProjectReference Include="..\VeloTrans.Win32\VeloTrans.Win32.csproj" />
   </ItemGroup>
 
   <ItemGroup>
