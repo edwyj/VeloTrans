@@ -585,6 +585,19 @@ public class SettingsAndStartupTests
                     window.UpdateLayout();
                 }
 
+                // 三个音色试听按钮在切换为“试听中…”后宽度稳定且不超出窗口右边界。
+                foreach (string name in new[] { "PreviewChineseVoiceButton", "PreviewEnglishVoiceButton", "PreviewJapaneseVoiceButton" })
+                {
+                    var previewBtn = Assert.IsType<System.Windows.Controls.Button>(window.FindName(name));
+                    previewBtn.Content = "试听中…";
+                    window.UpdateLayout();
+                    Assert.True(previewBtn.ActualWidth >= 64, $"{name} 宽度不足：{previewBtn.ActualWidth}");
+                    System.Windows.Point topRight = previewBtn.TransformToAncestor(window)
+                        .Transform(new System.Windows.Point(previewBtn.ActualWidth, 0));
+                    Assert.True(topRight.X <= window.ActualWidth, $"{name} 超出窗口右边界：{topRight.X} > {window.ActualWidth}");
+                    previewBtn.Content = "试听";
+                }
+
                 // 打开设置窗时焦点在页面本身，不会立刻进入录制。
                 Assert.False(window.IsRecordingHotkey);
                 Assert.Empty(recordings);

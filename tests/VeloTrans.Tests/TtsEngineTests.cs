@@ -976,6 +976,18 @@ public class Qwen3TtsEngineUnitTests
     }
 
     [Fact]
+    public async Task AudioPlaybackSession_UsesDefaultAndCustomBufferDuration()
+    {
+        await using var defaultSession = new AudioPlaybackSession(TimeSpan.FromSeconds(3));
+        Assert.Equal(TimeSpan.FromSeconds(30), defaultSession.BufferDuration);
+
+        await using var customSession = new AudioPlaybackSession(
+            TimeSpan.FromSeconds(8),
+            bufferDuration: TimeSpan.FromSeconds(120));
+        Assert.Equal(TimeSpan.FromSeconds(120), customSession.BufferDuration);
+    }
+
+    [Fact]
     public async Task MultilingualTtsEngine_PrefersQwen3WhenAvailable_FallsBackWhenMissing()
     {
         string dir = Path.Combine(Path.GetTempPath(), $"velotrans-qwen-route-{Guid.NewGuid():N}");
@@ -1037,6 +1049,10 @@ public class Qwen3TtsEngineIntegrationTests
         (string Exe, string Model)? assets = FindQwen3Assets();
         Assert.NotNull(assets);
 
+        HashSet<int> preExistingSpeechPids = System.Diagnostics.Process.GetProcessesByName("speech")
+            .Select(p => p.Id)
+            .ToHashSet();
+
         AppConfig config = AppConfig.CreateDefault();
         config.Tts.QwenServerPath = assets!.Value.Exe;
         config.Tts.QwenModelPath = assets.Value.Model;
@@ -1081,7 +1097,45 @@ public class Qwen3TtsEngineIntegrationTests
         }
 
         await Task.Delay(300);
-        Assert.Empty(System.Diagnostics.Process.GetProcessesByName("speech"));
+        int[] leakedPids = System.Diagnostics.Process.GetProcessesByName("speech")
+            .Select(p => p.Id)
+            .Where(id => !preExistingSpeechPids.Contains(id))
+            .ToArray();
+        Assert.Empty(leakedPids);
+    }
+
+    [Fact]
+    public async Task Qwen3TtsEngine_LongMixedChineseCodeText_SynthesizesCompletely()
+    {
+        (string Exe, string Model)? assets = FindQwen3Assets();
+        Assert.NotNull(assets);
+
+        HashSet<int> preExistingSpeechPids = System.Diagnostics.Process.GetProcessesByName("speech")
+            .Select(p => p.Id)
+            .ToHashSet();
+
+        AppConfig config = AppConfig.CreateDefault();
+        config.Tts.QwenServerPath = assets!.Value.Exe;
+        config.Tts.QwenModelPath = assets.Value.Model;
+        config.Tts.ChineseVoice = "serena";
+        config.Tts.IdleTimeoutSeconds = 300;
+
+        await using var engine = new Qwen3TtsEngine(config, TimeSpan.FromSeconds(1));
+        TtsAudioClip clip = await engine.SynthesizeToSamplesAsync(
+            "原因很直接：此时 queueBack 指向的那个节点，刚才已经被 delete queueFront; 释放过了。如果再写一次 delete queueBack;，就会触发 double free（重复释放同一块内存），程序会直接崩溃或出现未定义行为。",
+            Language.Chinese);
+
+        Assert.Equal(24000, clip.SampleRate);
+        Assert.True(clip.Samples.Length > 24000 * 10, $"Expected >10s audio, got {clip.Samples.Length / 24000.0:F2}s");
+        Assert.True(clip.Samples.Max(Math.Abs) > 0.05f);
+
+        await engine.ReleaseAsync();
+        await Task.Delay(300);
+        int[] leakedPids = System.Diagnostics.Process.GetProcessesByName("speech")
+            .Select(p => p.Id)
+            .Where(id => !preExistingSpeechPids.Contains(id))
+            .ToArray();
+        Assert.Empty(leakedPids);
     }
 
     [Fact]
@@ -1089,6 +1143,10 @@ public class Qwen3TtsEngineIntegrationTests
     {
         (string Exe, string Model)? assets = FindQwen3Assets();
         Assert.NotNull(assets);
+
+        HashSet<int> preExistingSpeechPids = System.Diagnostics.Process.GetProcessesByName("speech")
+            .Select(p => p.Id)
+            .ToHashSet();
 
         AppConfig config = AppConfig.CreateDefault();
         config.Tts.Engine = MultilingualTtsEngine.AutoEngine;
@@ -1118,6 +1176,10 @@ public class Qwen3TtsEngineIntegrationTests
         }
 
         await Task.Delay(300);
-        Assert.Empty(System.Diagnostics.Process.GetProcessesByName("speech"));
+        int[] leakedPids = System.Diagnostics.Process.GetProcessesByName("speech")
+            .Select(p => p.Id)
+            .Where(id => !preExistingSpeechPids.Contains(id))
+            .ToArray();
+        Assert.Empty(leakedPids);
     }
 }

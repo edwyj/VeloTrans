@@ -26,6 +26,8 @@ internal sealed class AudioPlaybackSession : IAsyncDisposable
     private const float SoftLimitKnee = 0.85f;
     private const float SoftLimitHeadroom = 0.12f;
 
+    internal static readonly TimeSpan DefaultBufferDuration = TimeSpan.FromSeconds(30);
+
     private static readonly TimeSpan DrainPollInterval = TimeSpan.FromMilliseconds(10);
 
     private static readonly Func<float> DefaultVolumeProvider = static () => 1f;
@@ -33,6 +35,7 @@ internal sealed class AudioPlaybackSession : IAsyncDisposable
     private readonly TimeSpan _refillThreshold;
     private readonly TimeSpan _leadingSilence;
     private readonly TimeSpan _trailingDrain;
+    private readonly TimeSpan _bufferDuration;
     private readonly Func<float> _volumeProvider;
     private readonly object _sync = new();
     private MMDevice? _endpoint;
@@ -43,16 +46,20 @@ internal sealed class AudioPlaybackSession : IAsyncDisposable
     private bool _firstClipAdded;
     private bool _stopped;
 
+    internal TimeSpan BufferDuration => _bufferDuration;
+
     public AudioPlaybackSession(
         TimeSpan refillThreshold,
         TimeSpan? leadingSilence = null,
         TimeSpan? trailingDrain = null,
-        Func<float>? volumeProvider = null)
+        Func<float>? volumeProvider = null,
+        TimeSpan? bufferDuration = null)
     {
         _refillThreshold = refillThreshold;
         _leadingSilence = leadingSilence ?? DefaultLeadingSilence;
         _trailingDrain = trailingDrain ?? DefaultTrailingDrain;
         _volumeProvider = volumeProvider ?? DefaultVolumeProvider;
+        _bufferDuration = bufferDuration is { } d && d > TimeSpan.Zero ? d : DefaultBufferDuration;
     }
 
     /// <summary>实时音量增益节点：每块读取最新音量并在块内做线性斜坡过渡，消除拖动滑块时的拉链噪声。</summary>
@@ -504,12 +511,12 @@ internal sealed class AudioPlaybackSession : IAsyncDisposable
         }
     }
 
-    private static BufferedWaveProvider CreateBuffer(int sampleRate)
+    private BufferedWaveProvider CreateBuffer(int sampleRate)
     {
         var format = WaveFormat.CreateIeeeFloatWaveFormat(sampleRate, 1);
         return new BufferedWaveProvider(format)
         {
-            BufferDuration = TimeSpan.FromSeconds(30),
+            BufferDuration = _bufferDuration,
             DiscardOnBufferOverflow = true,
             ReadFully = true, // 缓冲见底时输出静音而不是让渲染线程退出，后续句子可无缝续上
         };
