@@ -13,7 +13,7 @@
             <Style x:Key="{x:Static MenuItem.SeparatorStyleKey}" TargetType="{x:Type Separator}">
                 <Setter Property="OverridesDefaultStyle" Value="True" />
                 <Setter Property="Height" Value="1" />
-                <Setter Property="Margin" Value="10,4" />
+                <Setter Property="Margin" Value="12,5" />
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="{x:Type Separator}">
@@ -30,10 +30,10 @@
                 <Setter Property="Background" Value="{DynamicResource PopupBrush}" />
                 <Setter Property="BorderBrush" Value="{DynamicResource PopupBorderBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="Padding" Value="5" />
-                <Setter Property="MinWidth" Value="220" />
+                <Setter Property="Padding" Value="6" />
+                <Setter Property="MinWidth" Value="260" />
                 <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI" />
-                <Setter Property="FontSize" Value="12.5" />
+                <Setter Property="FontSize" Value="14" />
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="{x:Type ContextMenu}">
@@ -61,7 +61,7 @@
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="{x:Type MenuItem}">
-                            <Border x:Name="Bd" Background="Transparent" CornerRadius="6" Padding="12,7">
+                            <Border x:Name="Bd" Background="Transparent" CornerRadius="6" Padding="14,9">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition x:Name="CheckCol" Width="0" />
@@ -69,20 +69,20 @@
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
 
-                                    <Path x:Name="Check" Grid.Column="0" Data="M 0,4 L 3,7 L 8,1"
+                                    <Path x:Name="Check" Grid.Column="0" Data="M 0,4.5 L 3.5,8 L 9.5,1"
                                           Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.7"
                                           StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
-                                          Width="9" Height="9" Visibility="Hidden"
+                                          Width="11" Height="11" Visibility="Hidden"
                                           HorizontalAlignment="Left" VerticalAlignment="Center" />
 
                                     <ContentPresenter Grid.Column="1" ContentSource="Header"
                                                       VerticalAlignment="Center" RecognizesAccessKey="False" />
 
                                     <TextBlock x:Name="Gesture" Grid.Column="2" Text="{TemplateBinding InputGestureText}"
-                                               Margin="20,0,0,0" VerticalAlignment="Center" FontSize="12"
+                                               Margin="24,0,0,0" VerticalAlignment="Center" FontSize="12.5"
                                                Foreground="{DynamicResource MutedBrush}" />
-                                    <Path x:Name="Arrow" Grid.Column="2" Data="M 0,0 L 4,4 L 0,8"
-                                          Width="5" Height="9" Stretch="None" Margin="16,0,0,0"
+                                    <Path x:Name="Arrow" Grid.Column="2" Data="M 0,0 L 4.5,4.5 L 0,9"
+                                          Width="6" Height="10" Stretch="None" Margin="18,0,0,0"
                                           Stroke="{DynamicResource MutedBrush}" StrokeThickness="1.35"
                                           StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                                           HorizontalAlignment="Right" VerticalAlignment="Center" Visibility="Hidden" />
@@ -97,7 +97,7 @@
                                             </Border.Effect>
                                             <Border Background="{DynamicResource PopupBrush}"
                                                     BorderBrush="{DynamicResource PopupBorderBrush}"
-                                                    BorderThickness="1" CornerRadius="10" Padding="5" MinWidth="170">
+                                                    BorderThickness="1" CornerRadius="10" Padding="6" MinWidth="210">
                                                 <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle" />
                                             </Border>
                                         </Border>
@@ -106,7 +106,7 @@
                             </Border>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsCheckable" Value="True">
-                                    <Setter TargetName="CheckCol" Property="Width" Value="18" />
+                                    <Setter TargetName="CheckCol" Property="Width" Value="22" />
                                 </Trigger>
                                 <Trigger Property="IsHighlighted" Value="True">
                                     <Setter TargetName="Bd" Property="Background" Value="{DynamicResource HighlightBrush}" />
