@@ -1,0 +1,49 @@
+name: Bug 反馈 / Bug Report
+description: 报告功能异常、崩溃、翻译或朗读问题
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: VeloTrans 版本
+      placeholder: 例如 v0.1.0 / v0.2.0
+    validations:
+      required: true
+  - type: dropdown
+    id: package_type
+    attributes:
+      label: 使用的安装方式
+      options:
+        - 安装版（VeloTrans-Setup-x64.exe）
+        - 便携版（Lite / Full）
+        - 从源码自行构建
+    validations:
+      required: true
+  - type: textarea
+    id: hardware
+    attributes:
+      label: 系统与硬件环境
+      description: 有助于排查 GPU / CPU 推理与音频问题
+      placeholder: 例如 Windows 11 24H2 / RTX 5060 Laptop 8 GB 或纯核显轻薄本 / 设备模式：自动 / 仅 CPU / TTS 档位：Qwen3 或 Kokoro
+  - type: textarea
+    id: repro
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. ...
+        2. ...
+        3. 出现报错 / 异常
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 实际表现与预期表现
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 截图 / 报错文本（可选）
+      description: 可直接粘贴截图或浮窗/设置中的错误提示

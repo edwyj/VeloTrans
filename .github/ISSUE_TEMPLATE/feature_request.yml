@@ -1,0 +1,24 @@
+name: 功能建议 / Feature Request
+description: 提出新功能、体验优化或模型支持建议
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 使用场景 / 痛点
+      placeholder: 描述你在使用 VeloTrans 时遇到的场景或不便
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的效果
+      placeholder: 你希望如何改进或新增什么功能？
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: 补充说明（可选）
+      placeholder: 相关参考实现、截图或其他想法
